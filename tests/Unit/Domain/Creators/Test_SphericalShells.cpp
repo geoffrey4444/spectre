@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "DataStructures/DataVector.hpp"
@@ -57,9 +58,18 @@ std::string stringize(const std::vector<T>& t) {
   return result.replace(result.length() - 1, 1, "]");
 }
 
+std::string stringize(const std::variant<size_t, std::vector<size_t>>& value) {
+  if (const auto* scalar = std::get_if<size_t>(&value); scalar != nullptr) {
+    return std::to_string(*scalar);
+  }
+  return stringize(std::get<std::vector<size_t>>(value));
+}
+
 std::string option_string(
     const double inner_radius, const double outer_radius,
-    const size_t radial_refinement, const size_t radial_extents,
+    const size_t radial_refinement,
+    const domain::creators::SphericalShells::InitialNumberOfRadialGridPoints::
+        type& radial_extents,
     const size_t spherical_harmonic_l,
     const std::vector<double>& radial_partitioning,
     const std::vector<domain::CoordinateMaps::Distribution>&
@@ -118,7 +128,7 @@ std::string option_string(
          "  InitialRadialRefinement: " + std::to_string(radial_refinement) +
          "\n"
          "  InitialNumberOfRadialGridPoints: " +
-         std::to_string(radial_extents) +
+         stringize(radial_extents) +
          "\n"
          "  InitialSphericalHarmonicL: " +
          std::to_string(spherical_harmonic_l) +
@@ -804,6 +814,51 @@ void test_shape_distortion() {
   }
 }
 
+void test_radial_resolutions() {
+  using domain::creators::SphericalShells;
+  const std::vector<double> partitions{2., 3.};
+  const std::vector<domain::CoordinateMaps::Distribution> distributions{
+      domain::CoordinateMaps::Distribution::Linear};
+  for (const double inner_radius : {0., 1.}) {
+    CAPTURE(inner_radius);
+    // Plain integer literals also retain the original scalar constructor API.
+    const SphericalShells scalar{inner_radius, 4., 0, 5, 6, partitions};
+    const std::vector<size_t> radial_points{9, 5, 5};
+    const SphericalShells varying_radial{inner_radius,  4.,   0,
+                                         radial_points, 6_st, partitions};
+    auto expected_radial_extents = scalar.initial_extents();
+    expected_radial_extents.front()[0] = 9;
+    CHECK(varying_radial.initial_extents() == expected_radial_extents);
+    CHECK(varying_radial.create_domain() == scalar.create_domain());
+    CHECK(varying_radial.initial_refinement_levels() ==
+          scalar.initial_refinement_levels());
+    TestHelpers::domain::creators::test_creation(
+        option_string(inner_radius, 4., 0, radial_points, 6_st, partitions,
+                      distributions, false, false, false),
+        varying_radial, false);
+
+    CHECK_THROWS_WITH(
+        (TestHelpers::domain::creators::test_creation(
+            option_string(inner_radius, 4., 0, std::vector<size_t>{9, 5}, 6_st,
+                          partitions, distributions, false, false, false),
+            scalar, false)),
+        Catch::Matchers::ContainsSubstring(
+            "Invalid InitialNumberOfRadialGridPoints") and
+            Catch::Matchers::ContainsSubstring("3 blocks"));
+  }
+  CHECK_THROWS_WITH(
+      (SphericalShells{0., 4., 0, std::vector<size_t>{3, 5, 5}, 6_st,
+                       partitions}),
+      Catch::Matchers::ContainsSubstring(
+          "InitialNumberOfRadialGridPoints for the filled sphere must be at "
+          "least 4"));
+  CHECK_THROWS_WITH(
+      (SphericalShells{1., 4., 0, std::vector<size_t>{9, 0, 5}, 6_st,
+                       partitions}),
+      Catch::Matchers::ContainsSubstring(
+          "InitialNumberOfRadialGridPoints for Shell1 must be positive"));
+}
+
 template <typename Generator>
 void test_filled_sphere(const gsl::not_null<Generator*> gen) {
   const double inner_radius = 0.0;
@@ -883,5 +938,6 @@ SPECTRE_TEST_CASE("Unit.Domain.Creators.SphericalShells", "[Domain][Unit]") {
   test_sphere(make_not_null(&gen));
   test_filled_sphere(make_not_null(&gen));
   test_number_of_radial_shells_with_shape_map();
+  test_radial_resolutions();
   test_shape_distortion();
 }
