@@ -4,6 +4,7 @@
 #include "Framework/TestingFramework.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -121,6 +122,33 @@ void test_size_error_copy() {
   CHECK(original == copy_constructed);
   CHECK(original == copy_assigned);
   CHECK(original == serialize_and_deserialize(original));
+}
+
+void test_smoothing_with_bounded_position_noise() {
+  auto tuner = TimescaleTuner<true>{
+      std::vector<double>{2.0}, 20.0, 1.e-4, 2.5e-4, 1.01, 1.e-3, 0.9};
+  auto derivative_feedback = tuner;
+  constexpr double noise = 1.e-6;
+  // Alternating bounded position noise has a three-point finite-difference
+  // derivative of +/-4*noise/dt. Compare decreasing measurement intervals
+  // without changing that position noise or the underlying constant horizon.
+  for (size_t step = 0; step < 64; ++step) {
+    const double dt = 1.e-4 / std::pow(2.0, static_cast<double>(step / 8));
+    const double signed_noise = step % 2 == 0 ? noise : -noise;
+    const double previous_timescale = tuner.current_timescale()[0];
+    control_system::size::update_horizon_smoothing_timescale(
+        make_not_null(&tuner), 1.0, 1.0 + signed_noise);
+    CHECK(tuner.current_timescale()[0] >= previous_timescale);
+    derivative_feedback.update_timescale(std::array{
+        DataVector{-signed_noise}, DataVector{-4.0 * signed_noise / dt}});
+  }
+  CHECK(derivative_feedback.current_timescale()[0] < 0.02);
+  // A position discrepancy above tolerance still shortens smoothing so it
+  // can follow real horizon motion rather than retaining excessive lag.
+  const double before_lag = tuner.current_timescale()[0];
+  control_system::size::update_horizon_smoothing_timescale(
+      make_not_null(&tuner), 1.0, 1.003);
+  CHECK(tuner.current_timescale()[0] < before_lag);
 }
 
 void test_size_error_horizon_higher_res_than_excision() {
@@ -600,6 +628,7 @@ SPECTRE_TEST_CASE("Unit.ControlSystem.SizeError", "[Domain][Unit]") {
   control_system::size::register_derived_with_charm();
   test_control_error_delta_r();
   test_size_error_copy();
+  test_smoothing_with_bounded_position_noise();
   test_size_error_horizon_higher_res_than_excision();
   // Should go to DeltaR state with error of zero, since ComovingMinCharSpeed
   // will be positive.

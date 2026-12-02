@@ -78,6 +78,15 @@ double control_error_delta_r(const double horizon_00,
                              const double dt_horizon_00, const double lambda_00,
                              const double dt_lambda_00,
                              const double grid_frame_excision_sphere_radius);
+
+/// Experimental position-based horizon smoothing adaptation. A finite-
+/// difference velocity discrepancy can grow as the measurement interval
+/// shrinks even when the underlying position noise remains bounded. Use only
+/// the position discrepancy to adapt the smoothing time; the averaged horizon
+/// velocity remains in the physical Size control error.
+void update_horizon_smoothing_timescale(
+    gsl::not_null<TimescaleTuner<true>*> tuner, double averaged_coefficient,
+    double raw_coefficient);
 }  // namespace size
 
 namespace ControlErrors {
@@ -123,7 +132,9 @@ namespace ControlErrors {
  * Taylor expansion. Then we use this newly averaged and corrected coefficient
  * (and time derivative) in our calculation of the control error. The timescale
  * in the smoothing `TimescaleTuner` is then updated using the difference
- * between the averaged and un-averaged coefficient (and its time derivative).
+ * between the coefficient at the averaged time and the raw coefficient.
+ * The averaged derivative enters the size control error and the linear
+ * extrapolation of the horizon position.
  *
  * In addition to calculating the control error, if the name of this control
  * system is in the `control_system::Tags::WriteDataToDisk` tag inside the
@@ -515,16 +526,10 @@ struct Size : tt::ConformsTo<protocols::ControlError> {
       const double time_diff = time - averaged_time;
       horizon_00 += time_diff * dt_horizon_00;
 
-      // The "control error" for the averaged horizon coefficients is just the
-      // averaged coefs minus the actual coef and time derivative from
-      // apparent_horizon and time_deriv_apparent_horizon
-      smoother_tuner_.update_timescale(
-          std::array{
-              DataVector{averaged_horizon_coef_at_average_time.value()[0][0]},
-              DataVector{averaged_horizon_coef_at_average_time.value()[1][0]}} -
-          std::array{
-              DataVector{apparent_horizon.coefficients()[0]},
-              DataVector{time_deriv_apparent_horizon.coefficients()[0]}});
+      size::update_horizon_smoothing_timescale(
+          make_not_null(&smoother_tuner_),
+          averaged_horizon_coef_at_average_time.value()[0][0],
+          apparent_horizon.coefficients()[0]);
     }
 
     // This is needed because the horizon_00 (and dt) are spherepack coefs, not
