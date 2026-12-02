@@ -286,6 +286,11 @@ struct FindApparentHorizon {
                 functions_of_time, current_resolution_l,
                 rerunning_with_higher_resolution);
 
+            if (fast_flow.uses_anderson() and
+                current_iteration_storage.compute_coords_retries > 0) {
+              fast_flow.clear_anderson_history();
+            }
+
             // Some points are outside the domain and we cannot recover
             if (not coords_set_successfully) {
               // This will possibly throw an error, depending on which

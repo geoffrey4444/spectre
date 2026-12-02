@@ -63,6 +63,7 @@ target_link_libraries(
   PRIVATE
   CoordinateMaps
   Domain
+  GSL::gsl
   INTERFACE
   Initialization
   Observer

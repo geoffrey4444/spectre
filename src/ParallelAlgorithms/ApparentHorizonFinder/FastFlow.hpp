@@ -4,10 +4,12 @@
 #pragma once
 
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <ostream>
 #include <utility>
 
+#include "DataStructures/DataVector.hpp"
 #include "DataStructures/Tensor/TypeAliases.hpp"
 #include "Options/Options.hpp"
 #include "Options/String.hpp"
@@ -15,7 +17,6 @@
 #include "Utilities/TMPL.hpp"
 
 /// \cond
-class DataVector;
 namespace PUP {
 class er;
 }  // namespace PUP
@@ -36,7 +37,7 @@ class Strahlkorper;
 //  The method is iterative.
 class FastFlow {
  public:
-  enum class FlowType { Jacobi, Curvature, Fast };
+  enum class FlowType { Jacobi, Curvature, Fast, FastAnderson };
 
   // Error conditions are negative, successes are nonnegative
   enum class Status {
@@ -66,7 +67,7 @@ class FastFlow {
   struct Flow {
     using type = FlowType;
     static constexpr Options::String help = {
-        "Flow method: Jacobi, Curvature, or Fast"};
+        "Flow method: Jacobi, Curvature, Fast, or FastAnderson (depth four)"};
     static type suggested_value() { return FlowType::Fast; }
   };
 
@@ -179,12 +180,27 @@ class FastFlow {
   template <typename Frame>
   size_t current_l_mesh(const ylm::Strahlkorper<Frame>& strahlkorper) const;
 
+  /// Get the ordinary FastFlow candidate for the last accelerated trial.
+  const DataVector* anderson_fallback() const {
+    return accelerated_trial_ ? &anderson_history_.back().first : nullptr;
+  }
+
+  bool uses_anderson() const { return flow_ == FlowType::FastAnderson; }
+
+  /// Forget the multisecant history after a rejected or shortened trial.
+  void clear_anderson_history() {
+    anderson_history_.clear();
+    accelerated_trial_ = false;
+    anderson_base_residual_ = 0.;
+  }
+
   /// Resets the finder.
   SPECTRE_ALWAYS_INLINE void reset_for_next_find() {
     current_iter_ = 0;
     previous_residual_mesh_norm_ = 0.0;
     min_residual_mesh_norm_ = std::numeric_limits<double>::max();
     iter_at_min_residual_mesh_norm_ = 0;
+    clear_anderson_history();
   }
 
  private:
@@ -195,6 +211,10 @@ class FastFlow {
   size_t current_iter_;
   double previous_residual_mesh_norm_, min_residual_mesh_norm_;
   size_t iter_at_min_residual_mesh_norm_;
+  // Ordinary next coefficients and the corresponding physical-space update.
+  std::deque<std::pair<DataVector, DataVector>> anderson_history_{};
+  bool accelerated_trial_{false};
+  double anderson_base_residual_{0.0};
 };
 
 SPECTRE_ALWAYS_INLINE bool converged(const FastFlow::Status& status) {
