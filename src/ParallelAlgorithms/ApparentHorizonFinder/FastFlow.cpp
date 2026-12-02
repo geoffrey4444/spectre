@@ -6,7 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <gsl/gsl_multifit.h>
+#include <memory>
+#include <optional>
 #include <pup.h>
+#include <pup_stl.h>
 #include <string>
 #include <utility>
 
@@ -83,6 +87,62 @@ DataVector fast_flow_weight(
 
   return 2.0 * get(one_form_magnitude) * square(radius) / denominator;
 }
+// Anderson (type II) minimizes the last ordinary flow update in the
+// sphere's physical L2 norm. Each history entry holds G(x) and G(x)-x,
+// respectively in spectral and physical representations. Solving the
+// rectangular problem with a truncated SVD avoids squaring its condition
+// number as the horizon approaches a fixed point.
+std::optional<DataVector> accelerate(
+    const std::deque<std::pair<DataVector, DataVector>>& history,
+    const std::vector<double>& weights) {
+  const size_t depth = history.size() - 1;
+  if (depth == 0) {
+    return std::nullopt;
+  }
+  const size_t n = weights.size();
+  const auto& update = history.back().second;
+  std::vector<double> matrix(n * depth);
+  std::vector<double> right_hand_side(n);
+  for (size_t i = 0; i < n; ++i) {
+    const double sqrt_weight = sqrt(weights[i]);
+    right_hand_side[i] = sqrt_weight * update[i];
+    for (size_t j = 0; j < depth; ++j) {
+      matrix[i * depth + j] =
+          sqrt_weight * (history[j + 1].second[i] - history[j].second[i]);
+    }
+  }
+  const auto finite = [](const double x) { return std::isfinite(x); };
+  if (not std::all_of(matrix.begin(), matrix.end(), finite) or
+      not std::all_of(right_hand_side.begin(), right_hand_side.end(), finite)) {
+    return std::nullopt;
+  }
+  std::vector<double> coeffs(depth), covariance(depth * depth);
+  auto x = gsl_matrix_view_array(matrix.data(), n, depth);
+  auto b = gsl_vector_view_array(right_hand_side.data(), n);
+  auto c = gsl_vector_view_array(coeffs.data(), depth);
+  auto cov = gsl_matrix_view_array(covariance.data(), depth, depth);
+  const std::unique_ptr<gsl_multifit_linear_workspace,
+                        decltype(&gsl_multifit_linear_free)>
+      workspace(gsl_multifit_linear_alloc(n, depth), &gsl_multifit_linear_free);
+  double chi_squared = 0.;
+  size_t rank = 0;
+  if (gsl_multifit_linear_tsvd(&x.matrix, &b.vector, 1.e-8, &c.vector,
+                               &cov.matrix, &chi_squared, &rank,
+                               workspace.get()) != 0 or
+      rank == 0) {
+    return std::nullopt;
+  }
+  DataVector trial = history.back().first;
+  for (size_t j = 0; j < depth; ++j) {
+    trial -= coeffs[j] * (history[j + 1].first - history[j].first);
+  }
+  if (not std::all_of(trial.begin(), trial.end(), [](const double value) {
+        return std::isfinite(value);
+      })) {
+    return std::nullopt;
+  }
+  return trial;
+}
 }  // namespace
 
 template <typename Frame>
@@ -146,7 +206,8 @@ FastFlow::iterate_horizon_finder(
     case FlowType::Curvature: {
       weighted_residual *= get(one_form_magnitude);
     } break;
-    case FlowType::Fast: {
+    case FlowType::Fast:
+    case FlowType::FastAnderson: {
       weighted_residual *= fast_flow_weight<Frame>(
           one_form_magnitude, db::get<ylm::Tags::Rhat<Frame>>(box),
           get(db::get<ylm::Tags::Radius<Frame>>(box)), inverse_surface_metric);
@@ -164,11 +225,6 @@ FastFlow::iterate_horizon_finder(
   // expensive, we can switch back to the pointwise L2 norm.
   const double residual_mesh_norm = sqrt(strahlkorper.ylm_spherepack().average(
       strahlkorper.ylm_spherepack().phys_to_spec(square(weighted_residual))));
-
-  if (residual_mesh_norm < min_residual_mesh_norm_) {
-    min_residual_mesh_norm_ = residual_mesh_norm;
-    iter_at_min_residual_mesh_norm_ = current_iter_;
-  }
 
   // Transform the weighted residual
   const auto weighted_residual_coefs =
@@ -197,6 +253,25 @@ FastFlow::iterate_horizon_finder(
                      *minmax_residual.second,
                      residual_ylm_norm,
                      residual_mesh_norm};
+
+  // Only compare residuals after interpolating the fields at the actual
+  // accelerated surface. On rejection, try the ordinary update from the
+  // same last accepted surface. Rejected trials still count against MaxIts.
+  if (accelerated_trial_ and (not std::isfinite(residual_ylm_norm) or
+                              residual_ylm_norm > anderson_base_residual_)) {
+    if (current_iter_ >= max_its_) {
+      return {Status::MaxIts, iter_info};
+    }
+    current_strahlkorper->coefficients() = *anderson_fallback();
+    clear_anderson_history();
+    ++current_iter_;
+    return {Status::SuccessfulIteration, iter_info};
+  }
+
+  if (residual_mesh_norm < min_residual_mesh_norm_) {
+    min_residual_mesh_norm_ = residual_mesh_norm;
+    iter_at_min_residual_mesh_norm_ = current_iter_;
+  }
 
   // Exit if converged.
   // What should happen is that as iterations proceed,
@@ -261,6 +336,32 @@ FastFlow::iterate_horizon_finder(
                                (static_cast<double>(cit.l()) + 1)) *
                     residual_on_surface[cit()];
   }
+  if (uses_anderson()) {
+    const auto& spherepack = current_strahlkorper->ylm_spherepack();
+    anderson_history_.emplace_back(
+        coefs,
+        spherepack.spec_to_phys(coefs - current_strahlkorper->coefficients()));
+    constexpr size_t max_depth = 4;
+    if (anderson_history_.size() > max_depth + 1) {
+      anderson_history_.pop_front();
+    }
+    auto trial =
+        accelerate(anderson_history_, spherepack.integration_weights());
+    accelerated_trial_ = false;
+    if (trial.has_value()) {
+      // Test on the prolonged angular grid used for the next interpolation.
+      const auto& finer = strahlkorper.ylm_spherepack();
+      const auto trial_radius =
+          finer.spec_to_phys(spherepack.prolong_or_restrict(*trial, finer));
+      if (std::all_of(
+              trial_radius.begin(), trial_radius.end(),
+              [](const double r) { return r > 0. and std::isfinite(r); })) {
+        coefs = std::move(*trial);
+        accelerated_trial_ = true;
+        anderson_base_residual_ = residual_ylm_norm;
+      }
+    }
+  }
   *current_strahlkorper =
       ylm::Strahlkorper<Frame>(coefs, *current_strahlkorper);
 
@@ -281,6 +382,8 @@ std::ostream& operator<<(std::ostream& os,
       return os << "Curvature";
     case FastFlow::FlowType::Fast:
       return os << "Fast";
+    case FastFlow::FlowType::FastAnderson:
+      return os << "FastAnderson";
     default:  // LCOV_EXCL_LINE
       // LCOV_EXCL_START
       ERROR("Unknown FastFlow::FlowType");
@@ -301,6 +404,13 @@ void FastFlow::pup(PUP::er& p) {
   p | previous_residual_mesh_norm_;
   p | min_residual_mesh_norm_;
   p | iter_at_min_residual_mesh_norm_;
+  if (uses_anderson()) {
+    p | anderson_history_;
+    p | accelerated_trial_;
+    p | anderson_base_residual_;
+  } else if (p.isUnpacking()) {
+    clear_anderson_history();
+  }
 }
 
 std::ostream& operator<<(std::ostream& os, const FastFlow::Status& status) {
@@ -337,7 +447,10 @@ bool operator==(const FastFlow& lhs, const FastFlow& rhs) {
              rhs.previous_residual_mesh_norm_ and
          lhs.min_residual_mesh_norm_ == rhs.min_residual_mesh_norm_ and
          lhs.iter_at_min_residual_mesh_norm_ ==
-             rhs.iter_at_min_residual_mesh_norm_;
+             rhs.iter_at_min_residual_mesh_norm_ and
+         lhs.anderson_history_ == rhs.anderson_history_ and
+         lhs.accelerated_trial_ == rhs.accelerated_trial_ and
+         lhs.anderson_base_residual_ == rhs.anderson_base_residual_;
 }
 
 template <>
@@ -351,10 +464,14 @@ FastFlow::FlowType Options::create_from_yaml<FastFlow::FlowType>::create<void>(
   } else if ("Fast" == flow_type_read) {
     return FastFlow::FlowType::Fast;
   }
-  PARSE_ERROR(options.context(), "Failed to convert \""
-                                     << flow_type_read
-                                     << "\" to FastFlow::FlowType. Must be "
-                                        "one of Jacobi, Curvature, Fast.");
+  if ("FastAnderson" == flow_type_read) {
+    return FastFlow::FlowType::FastAnderson;
+  }
+  PARSE_ERROR(options.context(),
+              "Failed to convert \""
+                  << flow_type_read
+                  << "\" to FastFlow::FlowType. Must be "
+                     "one of Jacobi, Curvature, Fast, FastAnderson.");
 }
 
 #define FRAME(data) BOOST_PP_TUPLE_ELEM(0, data)

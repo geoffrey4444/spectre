@@ -42,6 +42,7 @@ FastFlow::Status do_iteration(
     const gr::Solutions::KerrSchild& solution) {
   FastFlow::Status status = FastFlow::Status::SuccessfulIteration;
 
+  bool checked_rejection = false;
   while (status == FastFlow::Status::SuccessfulIteration) {
     const auto l_mesh = flow->current_l_mesh(*strahlkorper);
     const auto prolonged_strahlkorper =
@@ -65,18 +66,35 @@ FastFlow::Status do_iteration(
     const auto inverse_spatial_metric =
         determinant_and_inverse(spatial_metric).second;
 
+    const auto extrinsic_curvature = gr::extrinsic_curvature(
+        get<gr::Tags::Lapse<DataVector>>(vars),
+        get<gr::Tags::Shift<DataVector, 3>>(vars),
+        get<gr::Solutions::KerrSchild::DerivShift<DataVector>>(vars),
+        spatial_metric,
+        get<Tags::dt<gr::Tags::SpatialMetric<DataVector, 3>>>(vars),
+        deriv_spatial_metric);
+    const auto christoffel = raise_or_lower_first_index(
+        gr::christoffel_first_kind(deriv_spatial_metric),
+        inverse_spatial_metric);
+    if (not checked_rejection and flow->anderson_fallback() != nullptr) {
+      // Migration preserves the ordinary fallback. Force a large residual on
+      // the candidate and check it recovers the exact ordinary surface.
+      auto trial_flow = serialize_and_deserialize(*flow);
+      CHECK(trial_flow == *flow);
+      const DataVector fallback = *flow->anderson_fallback();
+      auto trial_surface = *strahlkorper;
+      auto perturbed_curvature = extrinsic_curvature;
+      perturbed_curvature.get(0, 0) += 100.;
+      const auto result = trial_flow.iterate_horizon_finder(
+          make_not_null(&trial_surface), inverse_spatial_metric,
+          perturbed_curvature, christoffel);
+      CHECK(result.first == FastFlow::Status::SuccessfulIteration);
+      CHECK(trial_flow.anderson_fallback() == nullptr);
+      CHECK(trial_surface.coefficients() == fallback);
+      checked_rejection = true;
+    }
     const auto status_and_info = flow->iterate_horizon_finder<Frame::Inertial>(
-        strahlkorper, inverse_spatial_metric,
-        gr::extrinsic_curvature(
-            get<gr::Tags::Lapse<DataVector>>(vars),
-            get<gr::Tags::Shift<DataVector, 3>>(vars),
-            get<gr::Solutions::KerrSchild::DerivShift<DataVector>>(vars),
-            spatial_metric,
-            get<Tags::dt<gr::Tags::SpatialMetric<DataVector, 3>>>(vars),
-            deriv_spatial_metric),
-        raise_or_lower_first_index(
-            gr::christoffel_first_kind(deriv_spatial_metric),
-            inverse_spatial_metric));
+        strahlkorper, inverse_spatial_metric, extrinsic_curvature, christoffel);
     status = status_and_info.first;
   }
   return status;
@@ -268,6 +286,7 @@ void test_kerr(FastFlow::Flow::type type_of_flow, const double mass,
 SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.FastFlowSchwarzschild",
                   "[Utilities][Unit]") {
   test_schwarzschild(FastFlow::FlowType::Fast, 100);
+  test_schwarzschild(FastFlow::FlowType::FastAnderson, 35);
 }
 
 SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.JacobiSchwarzschild",
@@ -283,6 +302,7 @@ SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.CurvatureSchwarzschild",
 SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.FastFlowKerr",
                   "[Utilities][Unit]") {
   test_kerr(FastFlow::FlowType::Fast, 2.0, 100);
+  test_kerr(FastFlow::FlowType::FastAnderson, 2.0, 45);
 }
 
 SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.JacobiKerr",
@@ -304,6 +324,8 @@ SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.FastFlowMisc",
   test_construct_from_options_fast();
   test_construct_from_options_jacobi();
   test_construct_from_options_curvature();
+  CHECK(get_output(TestHelpers::test_creation<FastFlow::FlowType>(
+            "FastAnderson")) == "FastAnderson");
   test_copy_and_move();
   test_serialize();
   test_ostream();

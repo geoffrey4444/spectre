@@ -24,7 +24,9 @@ namespace ah {
  *
  * \details Returns whether the computation of the target points was successful
  * or if there are some points outside the domain. If computation fails, one of
- * two attempts to recover will happen:
+ * the following recovery strategies are used. FastAnderson first tries its
+ * ordinary (unaccelerated) update, or the last converged horizon if an
+ * extrapolated initial guess was invalid. Remaining retries use these rules:
  *
  * - For the zeroth fast flow iteration, this will increase the $l=0,m=0$
  *   coefficient (i.e. the size) by 50%.

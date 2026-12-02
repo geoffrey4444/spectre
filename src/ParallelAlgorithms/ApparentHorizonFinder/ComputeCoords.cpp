@@ -253,7 +253,21 @@ bool set_current_iteration_coords(
 
     if (current_iteration->compute_coords_retries <=
         max_compute_coords_retries) {
-      if (fast_flow.current_iteration() == 0) {
+      if (current_iteration->compute_coords_retries == 1 and
+          fast_flow.anderson_fallback() != nullptr) {
+        current_iteration->strahlkorper.coefficients() =
+            *fast_flow.anderson_fallback();
+      } else if (current_iteration->compute_coords_retries == 1 and
+                 fast_flow.uses_anderson() and
+                 fast_flow.current_iteration() == 0 and
+                 not rerunning_with_higher_resolution and
+                 previous_surfaces.size() > 1) {
+        // An extrapolated seed can fall inside excision. First try the last
+        // converged shape, retaining the resolution of the requested solve.
+        const size_t ell = current_iteration->strahlkorper.l_max();
+        current_iteration->strahlkorper =
+            ylm::Strahlkorper<Fr>(ell, ell, previous_surfaces.front().surface);
+      } else if (fast_flow.current_iteration() == 0) {
         // If this is the zeroth iteration and we couldn't compute the coords,
         // then just try increasing the size of the horizon by 50%
         current_iteration->strahlkorper.coefficients()[0] *= 1.5;

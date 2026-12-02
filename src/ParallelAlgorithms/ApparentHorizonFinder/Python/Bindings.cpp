@@ -17,7 +17,8 @@ PYBIND11_MODULE(_Pybindings, m) {  // NOLINT
   py::enum_<FastFlow::FlowType>(m, "FlowType")
       .value("Jacobi", FastFlow::FlowType::Jacobi)
       .value("Curvature", FastFlow::FlowType::Curvature)
-      .value("Fast", FastFlow::FlowType::Fast);
+      .value("Fast", FastFlow::FlowType::Fast)
+      .value("FastAnderson", FastFlow::FlowType::FastAnderson);
   py::enum_<FastFlow::Status>(m, "Status")
       .value("SuccessfulIteration", FastFlow::Status::SuccessfulIteration)
       .value("AbsTol", FastFlow::Status::AbsTol)
