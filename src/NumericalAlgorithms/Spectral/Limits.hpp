@@ -19,7 +19,7 @@ static constexpr size_t min_spherical_harmonic_mode = 2;
 
 /// The maximum allowed mode \f$L\f$ for spherical harmonics in S2 or B3
 /// topologies
-static constexpr size_t max_spherical_harmonic_mode = 40;
+static constexpr size_t max_spherical_harmonic_mode = 64;
 
 /// The maximum allowed mode \f$M\f$ for a Fourier series in S1 or B2 topologies
 static constexpr size_t max_fourier_mode = 40;

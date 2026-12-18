@@ -29,6 +29,7 @@
 #include "NumericalAlgorithms/Spectral/Parity.hpp"
 #include "NumericalAlgorithms/Spectral/Quadrature.hpp"
 #include "NumericalAlgorithms/Spectral/QuadratureWeights.hpp"
+#include "Utilities/ConstantExpressions.hpp"
 
 namespace {
 template <size_t Dim>
@@ -44,9 +45,12 @@ void test_derivatives() {
   // representable function
   for (size_t num_points = Spectral::limits::min(basis, quadrature);
        num_points <= Spectral::limits::max(basis, quadrature); ++num_points) {
-    const Approx custom_approx =
-        num_points > 9 ? Approx::custom().epsilon(1.0e-12).scale(1.0)
-                       : Approx::custom().epsilon(1.0e-13).scale(1.0);
+    // As in Test_DifferentiationMatrix, allow for O(n^3) roundoff from
+    // summing the endpoint row above the original 21-point limit.
+    const double scale =
+        num_points > 21 ? cube(static_cast<double>(num_points) / 21.0) : 1.0;
+    const double epsilon = num_points > 9 ? 1.0e-12 * scale : 1.0e-13;
+    const Approx custom_approx = Approx::custom().epsilon(epsilon).scale(1.0);
     // Testing differeniation for polynomials exactly representable, so
     // up to power = num_points
     CAPTURE(num_points);

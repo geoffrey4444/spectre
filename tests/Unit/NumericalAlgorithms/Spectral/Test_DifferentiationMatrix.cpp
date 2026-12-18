@@ -14,6 +14,7 @@
 #include "NumericalAlgorithms/Spectral/MinimumNumberOfPoints.hpp"
 #include "NumericalAlgorithms/Spectral/Parity.hpp"
 #include "NumericalAlgorithms/Spectral/Quadrature.hpp"
+#include "Utilities/ConstantExpressions.hpp"
 
 namespace Spectral {
 namespace {
@@ -37,10 +38,14 @@ template <Basis basis, Quadrature quadrature>
 void test_with_parity() {
   CAPTURE(basis);
   CAPTURE(quadrature);
-  const auto custom_approx = Approx::custom().epsilon(5.0e-13).scale(1.0);
   for (size_t n = minimum_number_of_points<basis, quadrature>;
        n <= maximum_number_of_points<basis, quadrature>; ++n) {
     CAPTURE(n);
+    // The endpoint row sums n terms with entries as large as O(n^2).
+    // Allow for roundoff growth above the original 21-point limit.
+    const double scale = n > 21 ? cube(static_cast<double>(n) / 21.0) : 1.0;
+    const auto custom_approx =
+        Approx::custom().epsilon(5.0e-13 * scale).scale(1.0);
     const Matrix& m_even =
         differentiation_matrix<basis, quadrature>(n, Parity::Even);
     const DataVector one{n, 1.0};

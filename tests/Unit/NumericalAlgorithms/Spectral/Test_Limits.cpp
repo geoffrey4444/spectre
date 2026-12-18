@@ -11,7 +11,7 @@ namespace Spectral {
 namespace {
 void test() {
   static_assert(limits::min_spherical_harmonic_mode == 2);
-  static_assert(limits::max_spherical_harmonic_mode == 40);
+  static_assert(limits::max_spherical_harmonic_mode == 64);
   static_assert(limits::max_fourier_mode == 40);
   static_assert(limits::max_i1_polynomial_mode == 20);
 
@@ -23,9 +23,9 @@ void test() {
       limits::max(Basis::FiniteDifference, Quadrature::CellCentered) == 42);
   static_assert(
       limits::max(Basis::FiniteDifference, Quadrature::FaceCentered) == 42);
-  static_assert(limits::max(Basis::SphericalHarmonic, Quadrature::Gauss) == 41);
+  static_assert(limits::max(Basis::SphericalHarmonic, Quadrature::Gauss) == 65);
   static_assert(
-      limits::max(Basis::SphericalHarmonic, Quadrature::Equiangular) == 81);
+      limits::max(Basis::SphericalHarmonic, Quadrature::Equiangular) == 129);
   static_assert(limits::max(Basis::Fourier, Quadrature::Equiangular) == 81);
   static_assert(limits::max(Basis::HalfFourier, Quadrature::Equiangular) == 41);
   static_assert(limits::max(Basis::ZernikeB1, Quadrature::GaussRadauUpper) ==
@@ -34,9 +34,9 @@ void test() {
                 21);
   static_assert(limits::max(Basis::ZernikeB2, Quadrature::Equiangular) == 81);
   static_assert(limits::max(Basis::ZernikeB3, Quadrature::GaussRadauUpper) ==
-                21);
-  static_assert(limits::max(Basis::ZernikeB3, Quadrature::Gauss) == 41);
-  static_assert(limits::max(Basis::ZernikeB3, Quadrature::Equiangular) == 81);
+                33);
+  static_assert(limits::max(Basis::ZernikeB3, Quadrature::Gauss) == 65);
+  static_assert(limits::max(Basis::ZernikeB3, Quadrature::Equiangular) == 129);
   static_assert(limits::max(Basis::Cartoon, Quadrature::AxialSymmetry) == 1);
   static_assert(limits::max(Basis::Cartoon, Quadrature::SphericalSymmetry) ==
                 1);
@@ -50,15 +50,15 @@ void test() {
   CHECK(limits::max(Basis::Legendre, Quadrature::Gauss) == 21);
   CHECK(limits::max(Basis::FiniteDifference, Quadrature::CellCentered) == 42);
   CHECK(limits::max(Basis::FiniteDifference, Quadrature::FaceCentered) == 42);
-  CHECK(limits::max(Basis::SphericalHarmonic, Quadrature::Gauss) == 41);
-  CHECK(limits::max(Basis::SphericalHarmonic, Quadrature::Equiangular) == 81);
+  CHECK(limits::max(Basis::SphericalHarmonic, Quadrature::Gauss) == 65);
+  CHECK(limits::max(Basis::SphericalHarmonic, Quadrature::Equiangular) == 129);
   CHECK(limits::max(Basis::Fourier, Quadrature::Equiangular) == 81);
   CHECK(limits::max(Basis::ZernikeB1, Quadrature::GaussRadauUpper) == 21);
   CHECK(limits::max(Basis::ZernikeB2, Quadrature::GaussRadauUpper) == 21);
   CHECK(limits::max(Basis::ZernikeB2, Quadrature::Equiangular) == 81);
-  CHECK(limits::max(Basis::ZernikeB3, Quadrature::GaussRadauUpper) == 21);
-  CHECK(limits::max(Basis::ZernikeB3, Quadrature::Gauss) == 41);
-  CHECK(limits::max(Basis::ZernikeB3, Quadrature::Equiangular) == 81);
+  CHECK(limits::max(Basis::ZernikeB3, Quadrature::GaussRadauUpper) == 33);
+  CHECK(limits::max(Basis::ZernikeB3, Quadrature::Gauss) == 65);
+  CHECK(limits::max(Basis::ZernikeB3, Quadrature::Equiangular) == 129);
   CHECK(limits::max(Basis::Cartoon, Quadrature::AxialSymmetry) == 1);
   CHECK(limits::max(Basis::Cartoon, Quadrature::SphericalSymmetry) == 1);
   // Some invalid pairs should have a limit of 0
