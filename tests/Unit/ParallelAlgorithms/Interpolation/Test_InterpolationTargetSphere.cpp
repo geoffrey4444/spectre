@@ -18,6 +18,7 @@
 #include "Domain/BlockLogicalCoordinates.hpp"
 #include "Domain/Creators/RegisterDerivedWithCharm.hpp"
 #include "Domain/Creators/Sphere.hpp"
+#include "Domain/Creators/SphericalShells.hpp"
 #include "Domain/Domain.hpp"
 #include "Framework/TestCreation.hpp"
 #include "Framework/TestHelpers.hpp"
@@ -179,6 +180,36 @@ void test_interpolation_target_sphere(
       created_opts, expected_block_coord_holders);
 }
 
+// Every point is needed to complete a size-control measurement. A small
+// radial error is amplified by the inverse width of the innermost shell.
+void test_excision_surface(const size_t l_max, const double radius) {
+  using metavars = InterpTargetTestHelpers::MockMetavars<SphereTag, 3>;
+  using target = InterpTargetTestHelpers::mock_interpolation_target<metavars,
+                                                                   SphereTag>;
+  const domain::creators::SphericalShells shells{radius, radius + 0.1045, 0,
+                                                15, l_max};
+  const intrp::OptionHolders::Sphere options{
+      l_max, {{0., 0., 0.}}, radius, ylm::AngularOrdering::Strahlkorper};
+  ActionTesting::MockRuntimeSystem<metavars> runner{
+      {options, shells.create_domain(), ::Verbosity::Silent}};
+  ActionTesting::set_phase(make_not_null(&runner),
+                           Parallel::Phase::Initialization);
+  ActionTesting::emplace_component<target>(&runner, 0);
+  ActionTesting::next_action<target>(make_not_null(&runner), 0);
+  ActionTesting::next_action<target>(make_not_null(&runner), 0);
+  const auto& box =
+      ActionTesting::get_databox<target>(make_not_null(&runner), 0);
+  const auto points = SphereTag::compute_target_points::points(
+      box, tmpl::type_<metavars>{});
+  const auto logical = block_logical_coordinates(shells.create_domain(), points);
+  CHECK(logical.size() == (l_max + 1) * (2 * l_max + 1));
+  CHECK(alg::count_if(logical, [](const auto& p) { return not p.has_value(); }) ==
+        0);
+  CHECK(alg::count_if(logical, [](const auto& p) {
+          return p.has_value() and get<0>(p->data) == -1.0;
+        }) == static_cast<ptrdiff_t>(logical.size()));
+}
+
 void test_sphere_errors() {
   CHECK_THROWS_WITH(
       ([]() {
@@ -219,6 +250,8 @@ SPECTRE_TEST_CASE("Unit.NumericalAlgorithms.InterpolationTarget.Sphere",
                   "[Unit]") {
   domain::creators::register_derived_with_charm();
   test_sphere_errors();
+  test_excision_surface(36, 1.01);
+  test_excision_surface(40, 1.0);
   MAKE_GENERATOR(gen);
   for (size_t num_spheres : {1_st, 2_st, 3_st}) {
     test_interpolation_target_sphere<InterpTargetTestHelpers::ValidPoints::All>(

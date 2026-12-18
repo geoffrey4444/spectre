@@ -164,14 +164,15 @@ struct Sphere : tt::ConformsTo<intrp::protocols::ComputeTargetPoints> {
 
     size_t index = 0;
     for (const double radius : radii) {
-      ylm::Strahlkorper<Frame> strahlkorper(
-          l_max, l_max, DataVector{(l_max + 1) * (2 * l_max + 1), radius},
-          sphere.center);
-
+      // Set only the monopole. Transforming constant collocation data to
+      // spectral coefficients introduces tiny higher modes. On a thin shell
+      // the inverse radial map can amplify these enough to put excision
+      // points outside the domain and prevent interpolation from completing.
       db::mutate<ylm::Tags::Strahlkorper<Frame>>(
-          [&strahlkorper](const gsl::not_null<ylm::Strahlkorper<Frame>*>
-                              local_strahlkorper) {
-            *local_strahlkorper = std::move(strahlkorper);
+          [&sphere, l_max, radius](
+              const gsl::not_null<ylm::Strahlkorper<Frame>*> strahlkorper) {
+            *strahlkorper = ylm::Strahlkorper<Frame>(l_max, l_max, radius,
+                                                     sphere.center);
           },
           box);
 
@@ -182,7 +183,9 @@ struct Sphere : tt::ConformsTo<intrp::protocols::ComputeTargetPoints> {
       // anything to the coords because they are already in the right order
       if (sphere.angular_ordering == ylm::AngularOrdering::Cce) {
         const auto physical_extents =
-            strahlkorper.ylm_spherepack().physical_extents();
+            db::get<ylm::Tags::Strahlkorper<Frame>>(*box)
+                .ylm_spherepack()
+                .physical_extents();
         auto transposed_coords =
             tnsr::I<DataVector, 3, Frame>(get<0>(coords).size());
 
