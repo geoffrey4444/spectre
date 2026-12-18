@@ -79,7 +79,8 @@ void test_simple_sparse_matrix() {
 
   // Compare all offsets with separate scalar multiplies, including zero
   // stride and the large-stride fallback.
-  for (size_t stride = 0; stride <= 33; ++stride) {
+  for (size_t stride = 0; stride <= SimpleSparseMatrix::max_fused_stride + 1;
+       ++stride) {
     CAPTURE(stride);
     // Offset the spans and leave sentinels on both sides of the used storage.
     std::vector<double> source(6 * stride + 2);

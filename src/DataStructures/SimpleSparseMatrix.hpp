@@ -101,7 +101,7 @@ class SimpleSparseMatrix {
   /// Largest `stride` for which `increment_multiply_on_right_all_offsets`
   /// uses the fused kernel. One kernel is compiled per stride up to this
   /// value, which bounds the amount of generated code.
-  static constexpr size_t max_fused_stride = 24;
+  static constexpr size_t max_fused_stride = 33;
 
   /// Number of nonzero elements.
   size_t size() const { return matrix_elements_.size(); }
