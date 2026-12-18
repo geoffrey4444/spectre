@@ -1,0 +1,370 @@
+# Distributed under the MIT License.
+# See LICENSE.txt for details.
+
+Executable: EvolveGhSingleBlackHole
+Testing:
+  Check: parse;execute_check_output
+  Timeout: 7200
+  Priority: Low
+ExpectedOutput:
+  - RadiallyStretchedKerrSchildReductions.h5
+  - RadiallyStretchedKerrSchildSurfaces.h5
+OutputFileChecks:
+  - Label: Horizon mass and dimensionless spin through half a mass
+    Subfile: ApparentHorizon.dat
+    FileGlob: RadiallyStretchedKerrSchildReductions.h5
+    # Time, ChristodoulouMass, DimensionlessSpinMagnitude
+    SkipColumns: [1, 2, 3, 4, 7, 8, 9]
+    ExpectedData:
+      - [0.0,   1.0, 0.99]
+      - [0.125, 1.0, 0.99]
+      - [0.25,  1.0, 0.99]
+      - [0.375, 1.0, 0.99]
+      - [0.5,   1.0, 0.99]
+    AbsoluteTolerance: 3.e-5
+
+---
+
+# Unforced stationary Kerr with a 0.5 M gap in the oblate radial coordinate.
+# The new horizons have polar radii 0.75 M and 1.25 M. The excision
+# ellipsoid is a homothetic copy of the outer horizon so the initial
+# shape-control error vanishes up to spectral truncation.
+# MakeRadiallyStretchedKerrSchildInputs.py generates the three spin-0.9999
+# resolutions on a shell extending to 64 M.
+Parallelization:
+  ElementDistribution: NumGridPointsAndGridSpacing
+
+ResourceInfo:
+  AvoidGlobalProc0: false
+  Singletons: Auto
+
+InitialData: &InitialData
+  GeneralizedHarmonic(RadiallyStretchedKerrSchild):
+    Mass: &Mass 1.0
+    Spin: &Spin [0.0, 0.0, 0.99]
+    Center: &Center [0.0, 0.0, 0.0]
+    HorizonGap: 0.5
+    TransitionStart: 2.5
+    TransitionEnd: 8.0
+
+DomainCreator:
+  SphericalShells:
+    # On the equator this surface has ordinary KS oblate radius 0.84434,
+    # inside the ordinary inner horizon at 0.85893. The stretch maps it
+    # to physical Kerr radius 0.9122, in the outflow region.
+    InnerRadius: &InnerRadius 1.02
+    OuterRadius: 12.0
+    InitialRadialRefinement: 0
+    InitialNumberOfRadialGridPoints: 15
+    InitialSphericalHarmonicL: 24
+    RadialPartitioning: [1.8, 2.5, 3.6, 5.0, 6.5, 8.5]
+    RadialDistribution: Linear
+    TimeDependentMaps:
+      InitialTime: 0.0
+      ShapeMap:
+        LMax: &ShapeLMax 24
+        InitialValues:
+          # At polar radius E the required equatorial radius is
+          # E sqrt(1+a^2/R_+^2). The constant-Boyer-Lindquist-radius
+          # shape option gives this ellipsoid with a_shape = E a / R_+.
+          Mass: 0.816
+          Spin: *Spin
+        SizeInitialValues: Auto
+        CoefficientTruncationLimit: 1.e-12
+      RotationMap: None
+      ExpansionMap: None
+      TranslationMap: None
+      TransitionRotScaleTrans: false
+      NumberOfRadialShellsWithShapeMap: 4
+    InnerBoundaryCondition:
+      DemandOutgoingCharSpeeds:
+    OuterBoundaryCondition:
+      ConstraintPreservingBjorhus:
+        Type: ConstraintPreservingPhysical
+        IncomingWaveProfile: None
+
+Evolution:
+  InitialTime: 0.0
+  InitialTimeStep: 0.00078125
+  MinimumTimeStep: 1.e-7
+  InitialSlabSize: 0.125
+  LocalTimeStepping: Conservative
+  VariableOrderAlgorithm:
+    GoalOrder: 4
+  LtsStepChoosers:
+    - LimitIncrease:
+        Factor: 2.0
+    - ErrorControl:
+        AbsoluteTolerance: 1.e-8
+        RelativeTolerance: 1.e-6
+        MaxFactor: 2.0
+        MinFactor: 0.25
+        SafetyFactor: 0.95
+  TimeStepper:
+    AdamsMoultonPcMonotonic:
+      Order: 4
+
+EvolutionSystem:
+  GeneralizedHarmonic:
+    # Hold the gauge source fixed to the initial Kerr-Schild solution.
+    GaugeCondition:
+      AnalyticChristoffel:
+        AnalyticPrescription: *InitialData
+    DampingFunctionGamma0:
+      GaussianPlusConstant:
+        Constant: 0.001
+        Amplitude: 3.0
+        Width: 11.313708499
+        Center: *Center
+    DampingFunctionGamma1:
+      Constant:
+        Value: -1.0
+    DampingFunctionGamma2:
+      GaussianPlusConstant:
+        Constant: 0.001
+        Amplitude: 1.0
+        Width: 11.313708499
+        Center: *Center
+
+SpatialDiscretization:
+  BoundaryCorrection:
+    AveragedUpwindPenalty:
+  DiscontinuousGalerkin:
+    Formulation: StrongInertial
+    Quadrature: GaussLobatto
+    Filtering:
+      - SphericalShell:
+          # Sharp angular cutoff only. Leave the radial basis intact.
+          NumModesToKill: 4
+          AngularHalfPower: None
+          RadialHalfPower: None
+          Enable: true
+          BlocksToFilter: All
+          VolumeFilterOnSubstep: true
+          BoundaryCorrectionFilterOnSubstep: false
+          VolumeFilterEveryNSteps: 1
+          BoundaryCorrectionFilterEveryNSteps: None
+
+Amr:
+  Criteria:
+  EnableInBlocks: All
+  Policies:
+    EnforceTwoToOneBalanceInNormalDirection: true
+    Isotropy: Anisotropic
+    Limits:
+      RefinementLevel: Auto
+      NumPolynomialModes: Auto
+      FourierM: Auto
+      SphericalHarmonicL: Auto
+      ErrorBeyondLimits: false
+    AllowCoarsening: true
+  Verbosity: Quiet
+
+PhaseChangeAndTriggers:
+  - Trigger:
+      Slabs:
+        EvenlySpaced:
+          Interval: 100
+          Offset: 0
+    PhaseChanges:
+      - CheckpointAndExitAfterWallclock:
+          WallclockHours: None
+
+EventsAndTriggersAtCheckpoints:
+
+EventsAndTriggersAtSlabs:
+  - Trigger:
+      Slabs:
+        EvenlySpaced:
+          Interval: 1
+          Offset: 0
+    Events:
+      - ObserveTimeStep:
+          SubfileName: TimeSteps
+          PrintTimeToTerminal: true
+          ObservePerCore: false
+      - ObserveNorms:
+          SubfileName: AnalyticErrors
+          TensorsToObserve:
+            - Name: Error(SpacetimeMetric)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: Error(Pi)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: Error(Phi)
+              NormType: L2IntegralNorm
+              Components: Sum
+          BlocksToObserve: All
+          ReductionScope: WholeDomain
+      - ObserveNorms:
+          SubfileName: Constraints
+          TensorsToObserve:
+            - Name: PointwiseL2Norm(GaugeConstraint)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: PointwiseL2Norm(GaugeConstraint)
+              NormType: Max
+              Components: Sum
+            - Name: PointwiseL2Norm(ThreeIndexConstraint)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: PointwiseL2Norm(ThreeIndexConstraint)
+              NormType: Max
+              Components: Sum
+            - Name: PointwiseL2Norm(TwoIndexConstraint)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: PointwiseL2Norm(FConstraint)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: PointwiseL2Norm(FourIndexConstraint)
+              NormType: L2IntegralNorm
+              Components: Sum
+            - Name: NormalizedConstraintEnergy
+              NormType: L2IntegralNorm
+              Components: Sum
+          BlocksToObserve: All
+          ReductionScope: WholeDomain
+      - ApparentHorizon
+      - ExcisionBoundary
+  - Trigger:
+      TimeCompares:
+        Comparison: GreaterThanOrEqualTo
+        Value: 0.5
+    Events:
+      - Completion
+
+EventsAndTriggersAtSteps:
+
+EventsAndDenseTriggers:
+
+EventsRunAtCleanup:
+  ObservationValue: -1000.0
+  Events:
+    - ObserveTimeStepVolume:
+        SubfileName: FailureTimeStep
+        FloatingPointType: Double
+        CoordinatesFloatingPointType: Double
+    - ObserveFields:
+        SubfileName: FailureVolumeData
+        VariablesToObserve:
+          - SpacetimeMetric
+          - Pi
+          - Phi
+          - GridCoordinates
+          - VMinusSpeed
+          - PointwiseL2Norm(GaugeConstraint)
+          - PointwiseL2Norm(ThreeIndexConstraint)
+        InterpolateToMesh: None
+        ProjectToMesh: None
+        CoordinatesFloatingPointType: Double
+        FloatingPointTypes: [Double]
+        BlocksToObserve: All
+
+Observers:
+  VolumeFileName: RadiallyStretchedKerrSchildVolume
+  ReductionFileName: RadiallyStretchedKerrSchildReductions
+  SurfaceFileName: RadiallyStretchedKerrSchildSurfaces
+
+Interpolator:
+  Verbosity: Silent
+
+ApparentHorizons:
+  LMax: *ShapeLMax
+  ApparentHorizon: &Ah
+    Criteria:
+      - Residual:
+          MinResidual: 1.e-6
+          MaxResidual: 1.e-5
+          # Keep all control horizons at the shape-map resolution.
+          MinResolutionL: *ShapeLMax
+    InitialGuess:
+      InitialL: *ShapeLMax
+      InitialShape:
+        KerrSchild:
+          Center: *Center
+          # Fictitious parameters for the horizon-finder guess only.
+          # M_guess=(R_+^2+a^2)/(2 R_+), chi_guess=a/M_guess.
+          Mass: 1.01704
+          Spin: [0.0, 0.0, 0.9734130417682687]
+    FastFlow:
+      Flow: Fast
+      Alpha: 1.0
+      Beta: 0.5
+      AbsTol: 1.e-8
+      TruncationTol: 1.e-2
+      DivergenceTol: 1.2
+      DivergenceIter: 5
+      MaxIts: 200
+    Verbosity: Quiet
+    MaxComputeCoordsRetries: 3
+    BlocksForHorizonFind: [Shell0]
+  # With no rotation, expansion or translation map, distorted coordinates
+  # equal inertial coordinates. All three initial horizons are Kerr ellipsoids.
+  ControlSystemSingleAh: *Ah
+  ControlSystemCharSpeedAh: *Ah
+
+InterpolationTargets:
+  BondiSachsInterpolation:
+    LMax: 16
+    Radius: [10.0]
+    Center: *Center
+    AngularOrdering: Cce
+  ExcisionBoundary: &ExcisionBoundary
+    LMax: *ShapeLMax
+    Center: *Center
+    Radius: *InnerRadius
+    AngularOrdering: Strahlkorper
+  ControlSystemCharSpeedExcision: *ExcisionBoundary
+
+Cce:
+  BondiSachsOutputFilePrefix: RadiallyStretchedKerrSchildBondiSachs
+
+ControlSystems:
+  WriteDataToDisk: true
+  MeasurementsPerUpdate: 4
+  DelayUpdate: true
+  Verbosity: Silent
+  Translation: None
+  Shape:
+    Averager:
+      AverageTimescaleFraction: 0.25
+      Average0thDeriv: true
+    Controller:
+      UpdateFraction: 0.3
+    TimescaleTuner:
+      InitialTimescales: 5.0
+      MinTimescale: 0.1
+      MaxTimescale: 10.0
+      IncreaseThreshold: 2.5e-4
+      DecreaseThreshold: 1.e-3
+      IncreaseFactor: 1.01
+      DecreaseFactor: 0.9
+    ControlError:
+  Size:
+    Averager:
+      AverageTimescaleFraction: 0.25
+      Average0thDeriv: true
+    Controller:
+      UpdateFraction: 0.3
+    TimescaleTuner:
+      InitialTimescales: 3.0
+      MinTimescale: 0.05
+      MaxTimescale: 10.0
+      IncreaseThreshold: 2.5e-4
+      IncreaseFactor: 1.01
+    ControlError:
+      MaxNumTimesForZeroCrossingPredictor: 8
+      SmoothAvgTimescaleFraction: 0.25
+      DeltaRDriftOutwardOptions: None
+      DeltaRDriftInwardOptions: None
+      InitialState: DeltaR
+      SmootherTuner:
+        InitialTimescales: [2.0]
+        MinTimescale: 0.1
+        MaxTimescale: 20.0
+        IncreaseThreshold: 2.5e-4
+        DecreaseThreshold: 1.e-3
+        IncreaseFactor: 1.01
+        DecreaseFactor: 0.9
