@@ -11,6 +11,7 @@
 #include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/HighSpinKerrPuncture.hpp"
 #include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/KerrSchild.hpp"
 #include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/Minkowski.hpp"
+#include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/RadiallyStretchedKerrSchild.hpp"
 #include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/SphericalKerrSchild.hpp"
 #include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/TrumpetSchwarzschild.hpp"
 #include "PointwiseFunctions/AnalyticSolutions/GeneralRelativity/WrappedGr.hpp"
@@ -19,16 +20,17 @@
 namespace gh::Solutions {
 /// \brief List of all GH analytic solutions
 template <size_t Dim>
-using all_solutions =
-    tmpl::append<tmpl::list<WrappedGr<gr::Solutions::GaugePlaneWave<Dim>>,
-                            WrappedGr<gr::Solutions::GaugeWave<Dim>>,
-                            WrappedGr<gr::Solutions::Minkowski<Dim>>>,
-                 tmpl::conditional_t<
-                     Dim == 3,
-                     tmpl::list<WrappedGr<gr::Solutions::HarmonicSchwarzschild>,
-                                WrappedGr<gr::Solutions::HighSpinKerrPuncture>,
-                                WrappedGr<gr::Solutions::KerrSchild>,
-                                WrappedGr<gr::Solutions::SphericalKerrSchild>,
-                                WrappedGr<gr::Solutions::TrumpetSchwarzschild>>,
-                     tmpl::list<>>>;
+using all_solutions = tmpl::append<
+    tmpl::list<WrappedGr<gr::Solutions::GaugePlaneWave<Dim>>,
+               WrappedGr<gr::Solutions::GaugeWave<Dim>>,
+               WrappedGr<gr::Solutions::Minkowski<Dim>>>,
+    tmpl::conditional_t<
+        Dim == 3,
+        tmpl::list<WrappedGr<gr::Solutions::HarmonicSchwarzschild>,
+                   WrappedGr<gr::Solutions::HighSpinKerrPuncture>,
+                   WrappedGr<gr::Solutions::KerrSchild>,
+                   WrappedGr<gr::Solutions::RadiallyStretchedKerrSchild>,
+                   WrappedGr<gr::Solutions::SphericalKerrSchild>,
+                   WrappedGr<gr::Solutions::TrumpetSchwarzschild>>,
+        tmpl::list<>>>;
 }  // namespace gh::Solutions

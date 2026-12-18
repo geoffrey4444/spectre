@@ -14,6 +14,7 @@ spectre_target_sources(
   HighSpinKerrPuncture.cpp
   KerrSchild.cpp
   Minkowski.cpp
+  RadiallyStretchedKerrSchild.cpp
   SphericalKerrSchild.cpp
   TeukolskyWave.cpp
   TrumpetSchwarzschild.cpp
@@ -32,6 +33,7 @@ spectre_target_headers(
   KerrSchild.hpp
   Minkowski.hpp
   Solutions.hpp
+  RadiallyStretchedKerrSchild.hpp
   SphericalKerrSchild.hpp
   TeukolskyWave.hpp
   TrumpetSchwarzschild.hpp
