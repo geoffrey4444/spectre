@@ -19,6 +19,7 @@
 #include "DataStructures/Tags/TempTensor.hpp"
 #include "DataStructures/Tensor/EagerMath/DeterminantAndInverse.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/ShapeMapTransitionFunction.hpp"
+#include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/SphereTransition.hpp"
 #include "Domain/FunctionsOfTime/FunctionOfTime.hpp"
 #include "NumericalAlgorithms/SphericalHarmonics/SpherepackIterator.hpp"
 #include "Utilities/ContainerHelpers.hpp"
@@ -164,12 +165,26 @@ Shape::Shape(
   }
 }
 
+Shape::Shape(const std::array<double, 3>& center, const double truncation_limit,
+             const KerrHorizon& horizon,
+             std::string shape_function_of_time_name,
+             std::string size_function_of_time_name)
+    : Shape(center, truncation_limit,
+            std::make_unique<ShapeMapTransitionFunctions::SphereTransition>(
+                horizon.inner_radius(), horizon.outer_radius(), false,
+                horizon.interior()),
+            std::move(shape_function_of_time_name),
+            std::move(size_function_of_time_name)) {
+  kerr_horizon_ = horizon;
+}
+
 Shape& Shape::operator=(const Shape& rhs) {
   if (*this != rhs) {
     shape_f_of_t_name_ = rhs.shape_f_of_t_name_;
     size_f_of_t_name_ = rhs.size_f_of_t_name_;
     f_of_t_names_ = rhs.f_of_t_names_;
     center_ = rhs.center_;
+    kerr_horizon_ = rhs.kerr_horizon_;
     truncation_limit_ = rhs.truncation_limit_;
     transition_func_ = rhs.transition_func_ != nullptr
                            ? rhs.transition_func_->get_clone()
@@ -192,6 +207,7 @@ Shape::Shape(const Shape& rhs)
       transition_func_(rhs.transition_func_ != nullptr
                            ? rhs.transition_func_->get_clone()
                            : nullptr),
+      kerr_horizon_(rhs.kerr_horizon_),
       spherepack_cache_(cache_capacity_) {}
 
 Shape::Shape(Shape&& rhs)
@@ -201,6 +217,7 @@ Shape::Shape(Shape&& rhs)
       center_(std::move(rhs.center_)),
       truncation_limit_(rhs.truncation_limit_),
       transition_func_(std::move(rhs.transition_func_)),
+      kerr_horizon_(rhs.kerr_horizon_),
       spherepack_cache_(cache_capacity_) {}
 
 Shape& Shape::operator=(Shape&& rhs) {
@@ -211,6 +228,7 @@ Shape& Shape::operator=(Shape&& rhs) {
     center_ = std::move(rhs.center_);
     truncation_limit_ = rhs.truncation_limit_;
     transition_func_ = std::move(rhs.transition_func_);
+    kerr_horizon_ = rhs.kerr_horizon_;
     // we manually call the destructor and constructor here in case the cache
     // needs to be resized. It is up to the user to guarantee that no thread is
     // accessing the cache at this point.
@@ -259,10 +277,14 @@ std::array<T, 3> Shape::operator()(
   }
 #endif  // SPECTRE_DEBUG
 
-  return center_ +
-         centered_coords *
-             (1. - radial_distortion * transition_func_->operator()(
-                                           centered_coords, std::nullopt));
+  std::array<T, 3> result =
+      center_ + centered_coords * (1. - radial_distortion *
+                                            transition_func_->operator()(
+                                                centered_coords, std::nullopt));
+  if (kerr_horizon_.has_value()) {
+    kerr_horizon_->add_displacement<T>(centered_coords, &result, nullptr);
+  }
+  return result;
 }
 
 std::optional<std::array<double, 3>> Shape::inverse(
@@ -289,8 +311,10 @@ std::optional<std::array<double, 3>> Shape::inverse(
     radial_distortion = ylm.interpolate_from_coefs(truncated_coefs, theta_phis);
   }
   const std::optional<double> original_radius_over_radius =
-      transition_func_->original_radius_over_radius(centered_coords,
-                                                    radial_distortion);
+      kerr_horizon_.has_value() ? kerr_horizon_->original_radius_over_radius(
+                                      centered_coords, radial_distortion)
+                                : transition_func_->original_radius_over_radius(
+                                      centered_coords, radial_distortion);
   if (not original_radius_over_radius.has_value()) {
     return std::nullopt;
   }
@@ -358,6 +382,9 @@ tnsr::Ij<T, 3, Frame::NoFrame> Shape::jacobian(
 
   jacobian_helper(make_not_null(&result), interpolation_info, truncated_coefs,
                   centered_coords, radial_distortion, transition_func, ylm);
+  if (kerr_horizon_.has_value()) {
+    kerr_horizon_->add_displacement<T>(centered_coords, nullptr, &result);
+  }
   return result;
 }
 
@@ -430,6 +457,10 @@ void Shape::coords_frame_velocity_jacobian(
   jacobian_helper<DataVector>(jac, interpolation_info, truncated_coefs,
                               centered_coords, radial_distortion,
                               transition_func, ylm);
+  if (kerr_horizon_.has_value()) {
+    kerr_horizon_->add_displacement<DataVector>(
+        centered_coords, source_and_target_coords.get(), jac.get());
+  }
 }
 
 template <typename T>
@@ -515,6 +546,7 @@ bool operator==(const Shape& lhs, const Shape& rhs) {
          lhs.size_f_of_t_name_ == rhs.size_f_of_t_name_ and
          lhs.center_ == rhs.center_ and
          lhs.truncation_limit_ == rhs.truncation_limit_ and
+         lhs.kerr_horizon_ == rhs.kerr_horizon_ and
          (lhs.transition_func_ == nullptr) ==
              (rhs.transition_func_ == nullptr) and
          ((lhs.transition_func_ == nullptr and
@@ -525,7 +557,7 @@ bool operator==(const Shape& lhs, const Shape& rhs) {
 bool operator!=(const Shape& lhs, const Shape& rhs) { return not(lhs == rhs); }
 
 void Shape::pup(PUP::er& p) {
-  size_t version = 1;
+  size_t version = 2;
   p | version;
   // Remember to increment the version number when making changes to this
   // function. Retain support for unpacking data written by previous versions
@@ -543,6 +575,11 @@ void Shape::pup(PUP::er& p) {
 
   if (version >= 1) {
     p | truncation_limit_;
+  }
+  if (version >= 2) {
+    p | kerr_horizon_;
+  } else if (p.isUnpacking()) {
+    kerr_horizon_.reset();
   }
 
   // No need to pup these because they are uniquely determined by other

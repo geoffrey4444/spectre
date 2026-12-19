@@ -12,6 +12,7 @@
 
 #include "DataStructures/DataVector.hpp"
 #include "DataStructures/Tensor/Tensor.hpp"
+#include "Domain/CoordinateMaps/TimeDependent/KerrHorizon.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/ShapeMapTransitionFunction.hpp"
 #include "NumericalAlgorithms/SphericalHarmonics/Spherepack.hpp"
 #include "NumericalAlgorithms/SphericalHarmonics/SpherepackIterator.hpp"
@@ -230,6 +231,12 @@ class Shape {
       std::string shape_function_of_time_name,
       std::optional<std::string> size_function_of_time_name = std::nullopt);
 
+  /// Use a spherical transition plus the static KerrHorizon displacement.
+  /// Only the spherical transition contributes to the frame velocity.
+  Shape(const std::array<double, 3>& center, double truncation_limit,
+        const KerrHorizon& horizon, std::string shape_function_of_time_name,
+        std::string size_function_of_time_name);
+
   Shape() = default;
   ~Shape() = default;
   Shape(const Shape& rhs);
@@ -294,6 +301,7 @@ class Shape {
   double truncation_limit_{0.};
   std::unique_ptr<ShapeMapTransitionFunctions::ShapeMapTransitionFunction>
       transition_func_;
+  std::optional<KerrHorizon> kerr_horizon_{};
 
   using SpherepackEntry = std::pair<ylm::SpherepackIterator, ylm::Spherepack>;
   using SpherepackCache = Parallel::FifoCache<std::unique_ptr<SpherepackEntry>>;

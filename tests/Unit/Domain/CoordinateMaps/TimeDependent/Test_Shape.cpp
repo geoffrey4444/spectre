@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "DataStructures/DataVector.hpp"
+#include "Domain/CoordinateMaps/TimeDependent/KerrHorizon.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/Shape.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/RegisterDerivedWithCharm.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/ShapeMapTransitionFunction.hpp"
@@ -22,6 +23,7 @@
 #include "Domain/FunctionsOfTime/PiecewisePolynomial.hpp"
 #include "Helpers/DataStructures/MakeWithRandomValues.hpp"
 #include "Helpers/Domain/CoordinateMaps/TestMapHelpers.hpp"
+#include "NumericalAlgorithms/SphericalHarmonics/Spherepack.hpp"
 #include "NumericalAlgorithms/SphericalHarmonics/SpherepackIterator.hpp"
 #include "PointwiseFunctions/GeneralRelativity/Surfaces/Tags.hpp"
 #include "Utilities/Gsl.hpp"
@@ -616,12 +618,72 @@ void test_combined_call(const TransitionFunction& transition_func, size_t l_max,
   CHECK_ITERABLE_APPROX(combined_frame_velocity, single_frame_velocity);
   CHECK_ITERABLE_APPROX(combined_jacobian, single_jacobian);
 }
+
+void test_kerr_horizon() {
+  using CoordinateMaps::TimeDependent::KerrHorizon;
+  using CoordinateMaps::TimeDependent::Shape;
+  const std::array center{0.2, -0.4, 0.3};
+  const std::array spin{0.6 * 0.9999, 0.8 * 0.9999, 0.};
+  const double time = 0.3;
+  FunctionsOfTimeMap functions{};
+  const DataVector zero(ylm::Spherepack::spectral_size(8, 8), 0.);
+  auto shape = zero;
+  shape[2] = 0.02;
+  functions["Shape"] =
+      std::make_unique<FunctionsOfTime::PiecewisePolynomial<2>>(
+          0., std::array<DataVector, 3>{shape, 0.1 * shape, zero}, 10.);
+  functions["Size"] = std::make_unique<FunctionsOfTime::PiecewisePolynomial<3>>(
+      0.,
+      std::array{DataVector{-0.8}, DataVector{0.01}, DataVector{0.},
+                 DataVector{0.}},
+      10.);
+  for (const bool interior : {false, true}) {
+    CAPTURE(interior);
+    const KerrHorizon profile{1.,     spin, -0.5, 0.84,    1.,
+                              1.1045, 1.6,  2.5,  interior};
+    const Shape map{center, 0., profile, "Shape", "Size"};
+    test_serialization(map);
+    test_copy_semantics(map);
+    CHECK_FALSE(map.inverse(std::array{4., 1., 1.}, time, functions));
+    CHECK(map.inverse(center, time, functions).has_value() == interior);
+    for (const double q : {0.6, 1.05, 1.4, 1.85, 2.3}) {
+      if ((q < 1.) != interior) {
+        continue;
+      }
+      CAPTURE(q);
+      const std::array point{center[0] + 0.36 * q, center[1] + 0.48 * q,
+                             center[2] + 0.8 * q};
+      test_coordinate_map_argument_types(map, point, time, functions);
+      test_inverse_map(map, point, time, functions);
+      test_frame_velocity(map, point, time, functions);
+      test_jacobian(map, point, time, functions);
+      test_inv_jacobian(map, point, time, functions);
+      const std::array source{DataVector{point[0]}, DataVector{point[1]},
+                              DataVector{point[2]}};
+      auto target = source;
+      std::array<DataVector, 3> velocity{};
+      tnsr::Ij<DataVector, 3, Frame::NoFrame> jac{};
+      map.coords_frame_velocity_jacobian(make_not_null(&target),
+                                         make_not_null(&velocity),
+                                         make_not_null(&jac), time, functions);
+      CHECK_ITERABLE_APPROX(target, map(source, time, functions));
+      CHECK_ITERABLE_APPROX(velocity,
+                            map.frame_velocity(source, time, functions));
+      CHECK_ITERABLE_APPROX(jac, map.jacobian(source, time, functions));
+    }
+  }
+  CHECK_THROWS_WITH((KerrHorizon{1., spin, -1., 0.84, 1., 1.1045, 1.6, 2.5}),
+                    Catch::Matchers::ContainsSubstring("ExcisionX"));
+  CHECK_THROWS_WITH((KerrHorizon{1., spin, -0.5, 0.84, 1., 1.1045, 1.3, 2.5}),
+                    Catch::Matchers::ContainsSubstring("compress the taper"));
+}
 }  // namespace
 
 SPECTRE_TEST_CASE("Unit.Domain.CoordinateMaps.TimeDependent.Shape",
                   "[Domain][Unit]") {
   domain::CoordinateMaps::ShapeMapTransitionFunctions::
       register_derived_with_charm();
+  test_kerr_horizon();
   const CoordinateMaps::ShapeMapTransitionFunctions::SphereTransition
       sphere_transition{1e-7, 100.};
 

@@ -5,6 +5,7 @@ spectre_target_sources(
   ${LIBRARY}
   PRIVATE
   CubicScale.cpp
+  KerrHorizon.cpp
   Rotation.cpp
   RotationMatrixHelpers.cpp
   RotScaleTrans.cpp
@@ -19,6 +20,7 @@ spectre_target_headers(
   INCLUDE_DIRECTORY ${CMAKE_SOURCE_DIR}/src
   HEADERS
   CubicScale.hpp
+  KerrHorizon.hpp
   ProductMaps.hpp
   ProductMaps.tpp
   Rotation.hpp
