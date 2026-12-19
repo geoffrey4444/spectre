@@ -4,6 +4,7 @@
 #include "Framework/TestingFramework.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -13,6 +14,7 @@
 #include "DataStructures/DataVector.hpp"
 #include "DataStructures/Tensor/EagerMath/Magnitude.hpp"
 #include "DataStructures/Tensor/Tensor.hpp"
+#include "Domain/Block.hpp"
 #include "Domain/BlockLogicalCoordinates.hpp"
 #include "Domain/BoundaryConditions/BoundaryCondition.hpp"
 #include "Domain/CoordinateMaps/Distribution.hpp"
@@ -703,6 +705,57 @@ void test_shape_distortion_general(
   }
 }
 
+void test_kerr_horizon_map() {
+  using Options = domain::creators::sphere::TimeDependentMapOptions;
+  constexpr double spin = 0.9999;
+  const domain::creators::SphericalShells shells{
+      1.,
+      64.,
+      0_st,
+      15_st,
+      40_st,
+      {1.1045, 1.6, 1.825, 2.05, 2.275, 2.5},
+      domain::CoordinateMaps::Distribution::Linear,
+      Options{0.,
+              Options::KerrHorizonMap{
+                  1., {0., 0., spin}, -0.5, 0.84, 1.6, 32, 1.e-11},
+              std::nullopt, std::nullopt, std::nullopt, false, 6}};
+  const auto domain = shells.create_domain();
+  const auto functions = shells.functions_of_time();
+  const double gap = 2. * sqrt(1. - spin * spin);
+  const auto& blocks = domain.blocks();
+  for (const double mu : {0., 0.3, 0.8, 1.}) {
+    CAPTURE(mu);
+    const auto grid_point = [mu](const double q) {
+      return tnsr::I<double, 3, Frame::Grid>{
+          std::array{q * sqrt(1. - mu * mu), 0., q * mu}};
+    };
+    // Recover the oblate radius from the mapped Cartesian coordinates.
+    for (const double q : {1., 1.04, 1.1045, 1.3, 1.6}) {
+      CAPTURE(q);
+      const auto& map =
+          blocks[q > 1.1045 ? 1 : 0].moving_mesh_grid_to_distorted_map();
+      const auto point = map(grid_point(q), 0., functions);
+      const double d = get<0>(point) * get<0>(point) +
+                       get<2>(point) * get<2>(point) - spin * spin;
+      const double r =
+          sqrt(0.5 * (d + std::hypot(d, 2. * spin * get<2>(point))));
+      const double x = (r - 1.) / gap - 0.5;
+      // Allow for truncation of the initial Shape coefficients.
+      CHECK(abs(x - (-0.5 + 1.34 * (q - 1.) / 0.1045)) < 1.e-7);
+      const auto inverse = map.inverse(point, 0., functions);
+      REQUIRE(inverse.has_value());
+      CHECK_ITERABLE_APPROX(inverse.value(), grid_point(q));
+    }
+    const auto outer = grid_point(2.5);
+    const auto mapped =
+        blocks[5].moving_mesh_grid_to_distorted_map()(outer, 0., functions);
+    for (size_t i = 0; i < 3; ++i) {
+      CHECK(mapped.get(i) == approx(outer.get(i)));
+    }
+  }
+}
+
 void test_shape_distortion() {
   domain::creators::SphericalShells::TimeDepOptionType time_dependent_options{};
 
@@ -883,5 +936,6 @@ SPECTRE_TEST_CASE("Unit.Domain.Creators.SphericalShells", "[Domain][Unit]") {
   test_sphere(make_not_null(&gen));
   test_filled_sphere(make_not_null(&gen));
   test_number_of_radial_shells_with_shape_map();
+  test_kerr_horizon_map();
   test_shape_distortion();
 }

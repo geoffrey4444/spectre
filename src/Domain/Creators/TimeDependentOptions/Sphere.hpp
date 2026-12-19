@@ -23,6 +23,7 @@
 #include "Domain/FunctionsOfTime/FunctionOfTime.hpp"
 #include "Domain/Structure/ObjectLabel.hpp"
 #include "Options/Auto.hpp"
+#include "Options/Options.hpp"
 #include "Options/String.hpp"
 #include "Utilities/TMPL.hpp"
 
@@ -86,6 +87,45 @@ struct TimeDependentMapOptions {
       time_dependent_options::ShapeMapOptions<false, domain::ObjectLabel::None>;
   using ShapeMapOptionType = typename ShapeMapOptions::type::value_type;
 
+  /// Alternative to ShapeMap for an excised Kerr hole. The first grid
+  /// partition fixes the slope of x. The last shaped partition is the
+  /// outer edge of the taper.
+  struct KerrHorizonMap {
+    using type = KerrHorizonMap;
+    struct ExcisionX {
+      using type = double;
+      static constexpr Options::String help =
+          "Value of x=(r-r_+)/(r_+-r_-) at excision, strictly between -1 and "
+          "0.";
+    };
+    struct FirstShellEndX {
+      using type = double;
+      static constexpr Options::String help =
+          "Positive x at the first radial partition.";
+    };
+    struct TransitionStart {
+      using type = double;
+      static constexpr Options::String help =
+          "Grid radius where the taper to ordinary spherical shells starts.";
+    };
+    using options =
+        tmpl::list<time_dependent_options::KerrSchildFromBoyerLindquist::Mass,
+                   time_dependent_options::KerrSchildFromBoyerLindquist::Spin,
+                   ExcisionX, FirstShellEndX, TransitionStart,
+                   ShapeMapOptions::LMax,
+                   ShapeMapOptions::CoefficientTruncationLimit>;
+    static constexpr Options::String help =
+        "Resolve the Kerr horizon gap with a radial grid map and initialize "
+        "shape and size from a scaled copy of the outer horizon.";
+    double mass;
+    std::array<double, 3> spin;
+    double excision_x;
+    double first_shell_end_x;
+    double transition_start;
+    size_t l_max;
+    double coefficient_truncation_limit;
+  };
+
   using RotationMapOptions = time_dependent_options::RotationMapOptions<true>;
   using RotationMapOptionType = typename RotationMapOptions::type::value_type;
 
@@ -115,14 +155,24 @@ struct TimeDependentMapOptions {
   };
 
   using options =
-      tmpl::list<InitialTime, ShapeMapOptions, RotationMapOptions,
-                 ExpansionMapOptions, TranslationMapOptions,
+      tmpl::list<InitialTime,
+                 Options::Alternatives<tmpl::list<ShapeMapOptions>,
+                                       tmpl::list<KerrHorizonMap>>,
+                 RotationMapOptions, ExpansionMapOptions, TranslationMapOptions,
                  TransitionRotScaleTrans, NumberOfRadialShellsWithShapeMap>;
   static constexpr Options::String help{
       "The options for all the hard-coded time dependent maps in the "
       "Sphere domain."};
 
   TimeDependentMapOptions() = default;
+
+  TimeDependentMapOptions(
+      double initial_time, const KerrHorizonMap& horizon,
+      RotationMapOptionType rotation_map_options,
+      ExpansionMapOptionType expansion_map_options,
+      TranslationMapOptionType translation_map_options,
+      bool transition_rot_scale_trans,
+      std::optional<size_t> number_of_radial_shells_with_shape_map);
 
   TimeDependentMapOptions(
       double initial_time, ShapeMapOptionType shape_map_options,
@@ -253,6 +303,7 @@ struct TimeDependentMapOptions {
   RotScaleTransMap transition_rot_scale_trans_map_{};
 
   ShapeMapOptionType shape_map_options_;
+  std::optional<KerrHorizonMap> kerr_horizon_{};
   RotationMapOptionType rotation_map_options_;
   ExpansionMapOptionType expansion_map_options_;
   TranslationMapOptionType translation_map_options_;

@@ -15,6 +15,7 @@
 #include "DataStructures/DataVector.hpp"
 #include "Domain/CoordinateMaps/CoordinateMap.hpp"
 #include "Domain/CoordinateMaps/CoordinateMap.tpp"
+#include "Domain/CoordinateMaps/TimeDependent/KerrHorizon.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/ShapeMapTransitionFunction.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/SphereTransition.hpp"
 #include "Domain/CoordinateMaps/TimeDependent/ShapeMapTransitionFunctions/Wedge.hpp"
@@ -29,6 +30,23 @@
 #include "Utilities/ErrorHandling/Error.hpp"
 
 namespace domain::creators::sphere {
+
+TimeDependentMapOptions::TimeDependentMapOptions(
+    const double initial_time, const KerrHorizonMap& horizon,
+    RotationMapOptionType rotation_map_options,
+    ExpansionMapOptionType expansion_map_options,
+    TranslationMapOptionType translation_map_options,
+    const bool transition_rot_scale_trans,
+    const std::optional<size_t> number_of_radial_shells_with_shape_map)
+    : TimeDependentMapOptions(
+          initial_time,
+          ShapeMapOptions{horizon.l_max, std::nullopt, std::nullopt,
+                          horizon.coefficient_truncation_limit},
+          std::move(rotation_map_options), std::move(expansion_map_options),
+          std::move(translation_map_options), transition_rot_scale_trans,
+          number_of_radial_shells_with_shape_map) {
+  kerr_horizon_ = horizon;
+}
 
 TimeDependentMapOptions::TimeDependentMapOptions(
     const double initial_time, ShapeMapOptionType shape_map_options,
@@ -110,6 +128,9 @@ void TimeDependentMapOptions::build_maps(
     const double inner_radius, const std::vector<double>& radial_partitions,
     const double outer_radius) {
   filled_ = filled;
+  if (kerr_horizon_.has_value() and (filled_ or radial_partitions.empty())) {
+    ERROR("KerrHorizonMap requires excision and radial partitions.");
+  }
   if (shape_map_options_.has_value()) {
     const size_t number_of_radial_shells = radial_partitions.size() + 1;
     number_of_radial_shells_with_shape_map_ =
@@ -199,6 +220,40 @@ void TimeDependentMapOptions::build_maps(
             ShapeMap{center, coefficient_truncation_limit,
                      std::move(transition_func), shape_name, size_name};
       }
+    } else if (kerr_horizon_.has_value()) {
+      const auto& opts = kerr_horizon_.value();
+      const double end =
+          gsl::at(radial_partitions,
+                  number_of_radial_shells_with_shape_map_.value() - 1);
+      const auto make_profile = [&](const bool interior) {
+        return domain::CoordinateMaps::TimeDependent::KerrHorizon{
+            opts.mass,
+            opts.spin,
+            opts.excision_x,
+            opts.first_shell_end_x,
+            inner_radius,
+            radial_partitions.front(),
+            opts.transition_start,
+            end,
+            interior};
+      };
+      const auto profile = make_profile(false);
+      shape_maps_[0] = ShapeMap{center, coefficient_truncation_limit, profile,
+                                shape_name, size_name};
+      shape_maps_[1] = ShapeMap{center, coefficient_truncation_limit,
+                                make_profile(true), shape_name, size_name};
+      // The ellipsoid initializer takes its polar radius separately from
+      // the Kerr parameter. Scale both for the reference horizon, then set
+      // the monopole relative to the actual grid excision radius.
+      deformed_radius_ = profile.reference_polar_radius();
+      shape_map_options_ = ShapeMapOptions{
+          opts.l_max,
+          time_dependent_options::KerrSchildFromBoyerLindquist{
+              opts.mass * profile.reference_scale(), opts.spin},
+          std::array{
+              2. * sqrt(M_PI) * (inner_radius - profile.excision_mean_radius()),
+              0., 0.},
+          coefficient_truncation_limit};
     } else {
       // Shape map transitions from 1 to 0 from the inner radius to the first
       // radial shell boundary outside the shape-map region
