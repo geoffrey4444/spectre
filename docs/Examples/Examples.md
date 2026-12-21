@@ -6,3 +6,4 @@ See LICENSE.txt for details.
 
 - \subpage example_bbh_id
 - \subpage example_kerr_spin_up
+- \subpage example_kerr_horizon_map
