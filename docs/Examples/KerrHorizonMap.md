@@ -4,12 +4,41 @@ See LICENSE.txt for details.
 \endcond
 # Resolving the Kerr horizon gap on spherical shells {#example_kerr_horizon_map}
 
-Run `EvolveGhSingleBlackHole` with
-`tests/InputFiles/GeneralizedHarmonic/KerrHorizonMap.yaml` for an unforced
-black hole with \f$M=1\f$ and \f$\chi=0.9999\f$. The initial data and
-analytic gauge use ordinary Kerr-Schild coordinates. The radial stretching
-is part of the grid map, so the evolution variables retain their inertial
-components. The input includes all data needed to initialize the maps.
+Run `EvolveGhSingleBlackHole` with the following inputs from
+`tests/InputFiles/GeneralizedHarmonic/` in separate run directories.
+Each evolves an unforced black hole with \f$M=1\f$ and \f$\chi=0.9999\f$
+to \f$t=20M\f$. Both use ordinary Kerr-Schild initial data and analytic
+gauge. The evolution variables retain their inertial components.
+Neither input needs external initialization data.
+
+## Comparing the two grids
+
+| Input | Map under `SphericalShells.TimeDependentMaps` | Output prefix |
+| --- | --- | --- |
+| `KerrHorizonMap.yaml` | `KerrHorizonMap` | `KerrHorizon` |
+| `KerrSchildControl.yaml` | `ShapeMap` | `KerrSchildControl` |
+
+The map and output prefixes are the only differing options. Both grids
+start on the same excision ellipsoid at oblate radius \f$r=M\f$ and
+become spherical at grid radius \f$q=2.5M\f$. The control uses the standard
+Kerr ellipsoid initializer and `SizeInitialValues: Auto`. Its radial
+displacement falls linearly to zero across six shells. The horizon grid
+uses a scaled horizon for the control functions and a static correction
+to recover the excision ellipsoid. The initial Shape control errors can
+therefore differ even though the initial excision surfaces agree.
+
+The first two shells have equal grid widths. On the horizon grid, the
+first shell spans \f$-0.5\le x\le 3.34689\f$ at every latitude. On the
+control grid, the same outer grid radius \f$q=1.3M\f$ corresponds to
+\f$x\approx 9.36\f$ to \f$10.10\f$, depending on latitude. Compare
+`ConstraintsInner` and `AnalyticErrorsInner` over the common six-shell
+region. The first-shell norms cover different physical volumes.
+
+Both use 17 shells, 15 radial points per shell, \f$L=40\f$, the same
+per-block local timestep limits and live Shape and Size control. The
+substep filter removes the four highest angular degrees and leaves the
+radial modes intact. Set `WallclockHours` to suit the job allocation if
+wall-clock checkpointing is needed. Both examples default to `None`.
 
 ## Choosing the grid
 

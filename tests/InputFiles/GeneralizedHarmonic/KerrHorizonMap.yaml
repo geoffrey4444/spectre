@@ -9,9 +9,9 @@ Testing:
 
 ---
 
-# Unforced Kerr in analytic gauge. In the inner two shells,
-# x = (r - r_+) / (r_+ - r_-) is affine in the grid radius.
-# Four shells resolve the taper between 1.6 and 2.5.
+# Unforced 20M comparison with KerrSchildControl.yaml.
+# x = (r - r_+) / (r_+ - r_-) is affine in the first two shells.
+# The next four shells resolve the taper from 1.6 to 2.5.
 
 Parallelization:
   ElementDistribution: NumGridPointsAndGridSpacing
@@ -20,49 +20,27 @@ ResourceInfo:
   Singletons: Auto
 InitialData: &Kerr
   GeneralizedHarmonic(KerrSchild):
-    Mass: 1.0
-    Spin:
-    - 0.0
-    - 0.0
-    - 0.9999
-    Center: &Center
-    - 0.0
-    - 0.0
-    - 0.0
-    Velocity:
-    - 0.0
-    - 0.0
-    - 0.0
+    Mass: &Mass 1.0
+    Spin: &Spin [0.0, 0.0, 0.9999]
+    Center: &Center [0.0, 0.0, 0.0]
+    Velocity: [0.0, 0.0, 0.0]
+
 DomainCreator:
   SphericalShells:
-    InnerRadius: 1.0
+    InnerRadius: &InnerRadius 1.0
     OuterRadius: 64.0
     InitialRadialRefinement: 0
     InitialNumberOfRadialGridPoints: 15
     InitialSphericalHarmonicL: 40
     RadialPartitioning:
-    - 1.3
-    - 1.6
-    - 1.825
-    - 2.05
-    - 2.275
-    - 2.5
-    - 3.2
-    - 3.8
-    - 4.65
-    - 5.7
-    - 7.0
-    - 8.5
-    - 12.0
-    - 18.0
-    - 28.0
-    - 42.0
+      [1.3, 1.6, 1.825, 2.05, 2.275, 2.5, 3.2, 3.8, 4.65, 5.7, 7.0, 8.5,
+       12.0, 18.0, 28.0, 42.0]
     RadialDistribution: Linear
     TimeDependentMaps:
       InitialTime: 0.0
       KerrHorizonMap:
-        Mass: 1.0
-        Spin: [0.0, 0.0, 0.9999]
+        Mass: *Mass
+        Spin: *Spin
         ExcisionX: -0.5
         FirstShellEndX: 3.3468899521531106
         TransitionStart: 1.6
@@ -79,6 +57,7 @@ DomainCreator:
       ConstraintPreservingBjorhus:
         Type: ConstraintPreservingPhysical
         IncomingWaveProfile: None
+
 Evolution:
   InitialTime: 0.0
   InitialTimeStep: 0.0001220703125
@@ -112,6 +91,7 @@ Evolution:
   TimeStepper:
     AdamsMoultonPcMonotonic:
       Order: 4
+
 EvolutionSystem:
   GeneralizedHarmonic:
     GaugeCondition:
@@ -132,6 +112,7 @@ EvolutionSystem:
         Amplitude: 1.0
         Width: 11.313708499
         Center: *Center
+
 SpatialDiscretization:
   BoundaryCorrection:
     AveragedUpwindPenalty: null
@@ -149,6 +130,7 @@ SpatialDiscretization:
         BoundaryCorrectionFilterOnSubstep: false
         VolumeFilterEveryNSteps: 1
         BoundaryCorrectionFilterEveryNSteps: None
+
 Amr:
   Criteria: null
   EnableInBlocks: All
@@ -163,6 +145,7 @@ Amr:
       ErrorBeyondLimits: false
     AllowCoarsening: true
   Verbosity: Quiet
+
 PhaseChangeAndTriggers:
 - Trigger:
     Slabs:
@@ -173,6 +156,7 @@ PhaseChangeAndTriggers:
   - CheckpointAndExitAfterWallclock:
       WallclockHours: None
 EventsAndTriggersAtCheckpoints: null
+
 EventsAndTriggersAtSlabs:
 - Trigger:
     Slabs:
@@ -186,7 +170,7 @@ EventsAndTriggersAtSlabs:
       ObservePerCore: false
   - ObserveNorms:
       SubfileName: AnalyticErrors
-      TensorsToObserve:
+      TensorsToObserve: &Errors
       - Name: Error(SpacetimeMetric)
         NormType: L2IntegralNorm
         Components: Sum
@@ -200,7 +184,7 @@ EventsAndTriggersAtSlabs:
       ReductionScope: WholeDomain
   - ObserveNorms:
       SubfileName: Constraints
-      TensorsToObserve:
+      TensorsToObserve: &Constraints
       - Name: PointwiseL2Norm(GaugeConstraint)
         NormType: L2IntegralNorm
         Components: Sum
@@ -231,58 +215,14 @@ EventsAndTriggersAtSlabs:
   - ExcisionBoundary
   - ObserveNorms:
       SubfileName: AnalyticErrorsInner
-      TensorsToObserve:
-      - Name: Error(SpacetimeMetric)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: Error(Pi)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: Error(Phi)
-        NormType: L2IntegralNorm
-        Components: Sum
-      BlocksToObserve:
-      - Shell0
-      - Shell1
-      - Shell2
-      - Shell3
-      - Shell4
-      - Shell5
+      TensorsToObserve: *Errors
+      BlocksToObserve: &InnerShells
+        [Shell0, Shell1, Shell2, Shell3, Shell4, Shell5]
       ReductionScope: WholeDomain
   - ObserveNorms:
       SubfileName: ConstraintsInner
-      TensorsToObserve:
-      - Name: PointwiseL2Norm(GaugeConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(GaugeConstraint)
-        NormType: Max
-        Components: Sum
-      - Name: PointwiseL2Norm(ThreeIndexConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(ThreeIndexConstraint)
-        NormType: Max
-        Components: Sum
-      - Name: PointwiseL2Norm(TwoIndexConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(FConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(FourIndexConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: NormalizedConstraintEnergy
-        NormType: L2IntegralNorm
-        Components: Sum
-      BlocksToObserve:
-      - Shell0
-      - Shell1
-      - Shell2
-      - Shell3
-      - Shell4
-      - Shell5
+      TensorsToObserve: *Constraints
+      BlocksToObserve: *InnerShells
       ReductionScope: WholeDomain
   - ObserveFields:
       SubfileName: ExcisionCharacteristics
@@ -297,57 +237,21 @@ EventsAndTriggersAtSlabs:
       CoordinatesFloatingPointType: Double
       FloatingPointTypes:
       - Double
-      BlocksToObserve:
-      - Shell0
+      BlocksToObserve: [Shell0]
   - ObserveNorms:
       SubfileName: AnalyticErrorsFirst
-      TensorsToObserve:
-      - Name: Error(SpacetimeMetric)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: Error(Pi)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: Error(Phi)
-        NormType: L2IntegralNorm
-        Components: Sum
-      BlocksToObserve:
-      - Shell0
+      TensorsToObserve: *Errors
+      BlocksToObserve: [Shell0]
       ReductionScope: WholeDomain
   - ObserveNorms:
       SubfileName: ConstraintsFirst
-      TensorsToObserve:
-      - Name: PointwiseL2Norm(GaugeConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(GaugeConstraint)
-        NormType: Max
-        Components: Sum
-      - Name: PointwiseL2Norm(ThreeIndexConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(ThreeIndexConstraint)
-        NormType: Max
-        Components: Sum
-      - Name: PointwiseL2Norm(TwoIndexConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(FConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: PointwiseL2Norm(FourIndexConstraint)
-        NormType: L2IntegralNorm
-        Components: Sum
-      - Name: NormalizedConstraintEnergy
-        NormType: L2IntegralNorm
-        Components: Sum
-      BlocksToObserve:
-      - Shell0
+      TensorsToObserve: *Constraints
+      BlocksToObserve: [Shell0]
       ReductionScope: WholeDomain
 - Trigger:
     TimeCompares:
       Comparison: GreaterThanOrEqualTo
-      Value: 6.0
+      Value: 20.0
   Events:
   - Completion
 EventsAndTriggersAtSteps: null
@@ -375,30 +279,26 @@ EventsRunAtCleanup:
       FloatingPointTypes:
       - Double
       BlocksToObserve: All
+
 Observers:
   VolumeFileName: KerrHorizonVolume
   ReductionFileName: KerrHorizonReductions
   SurfaceFileName: KerrHorizonSurfaces
 Interpolator:
   Verbosity: Silent
+
 ApparentHorizons:
   LMax: 40
   ApparentHorizon:
     Criteria: []
     InitialGuess:
       InitialL: 40
-      InitialShape:
+      InitialShape: &HorizonGuess
         KerrSchild:
-          Center:
-          - 0.0
-          - 0.0
-          - 0.0
-          Mass: 1.0
-          Spin:
-          - 0.0
-          - 0.0
-          - 0.9999
-    FastFlow:
+          Center: *Center
+          Mass: *Mass
+          Spin: *Spin
+    FastFlow: &FastFlow
       Flow: Fast
       Alpha: 1.0
       Beta: 8.0
@@ -415,26 +315,8 @@ ApparentHorizons:
     Criteria: []
     InitialGuess:
       InitialL: 32
-      InitialShape:
-        KerrSchild:
-          Center:
-          - 0.0
-          - 0.0
-          - 0.0
-          Mass: 1.0
-          Spin:
-          - 0.0
-          - 0.0
-          - 0.9999
-    FastFlow:
-      Flow: Fast
-      Alpha: 1.0
-      Beta: 8.0
-      AbsTol: 1.0e-06
-      TruncationTol: 0.01
-      DivergenceTol: 1.2
-      DivergenceIter: 5
-      MaxIts: 200
+      InitialShape: *HorizonGuess
+    FastFlow: *FastFlow
     Verbosity: Quiet
     MaxComputeCoordsRetries: 3
     BlocksForHorizonFind:
@@ -443,27 +325,13 @@ ApparentHorizons:
     Criteria: []
     InitialGuess:
       InitialL: 26
-      InitialShape:
-        KerrSchild:
-          Center: *Center
-          Mass: 1.0
-          Spin:
-          - 0.0
-          - 0.0
-          - 0.9999
-    FastFlow:
-      Flow: Fast
-      Alpha: 1.0
-      Beta: 8.0
-      AbsTol: 1.0e-06
-      TruncationTol: 0.01
-      DivergenceTol: 1.2
-      DivergenceIter: 5
-      MaxIts: 200
+      InitialShape: *HorizonGuess
+    FastFlow: *FastFlow
     Verbosity: Quiet
     MaxComputeCoordsRetries: 3
     BlocksForHorizonFind:
     - Shell0
+
 InterpolationTargets:
   BondiSachsInterpolation:
     LMax: 16
@@ -474,11 +342,12 @@ InterpolationTargets:
   ExcisionBoundary: &Excision
     LMax: 40
     Center: *Center
-    Radius: 1.0
+    Radius: *InnerRadius
     AngularOrdering: Strahlkorper
   ControlSystemCharSpeedExcision: *Excision
 Cce:
   BondiSachsOutputFilePrefix: KerrHorizonBondiSachs
+
 ControlSystems:
   WriteDataToDisk: true
   MeasurementsPerUpdate: 4
