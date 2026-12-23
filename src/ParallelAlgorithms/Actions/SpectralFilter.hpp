@@ -19,6 +19,7 @@
 #include "NumericalAlgorithms/LinearOperators/Filters/Tag.hpp"
 #include "Parallel/AlgorithmExecution.hpp"
 #include "Parallel/GlobalCache.hpp"
+#include "Time/SelfStart.hpp"
 #include "Time/Tags/StepNumberWithinSlab.hpp"
 #include "Time/Tags/TimeStepId.hpp"
 #include "Time/TimeStepId.hpp"
@@ -45,6 +46,8 @@ namespace dg::Actions {
  * or when the update completes a full step and
  * `apply_volume_filter_on_this_step(step_number)` returns `true`.
  * `Filters::None` is always skipped (explicit no-op).
+ * Unused self-start steps are skipped because `UpdateU` leaves the variables
+ * unchanged when self-start resets to the beginning of the slab.
  *
  * This action runs after the solution update and before `AdvanceTime`, so
  * `Tags::Next<Tags::TimeStepId>` identifies whether the update completes a
@@ -63,6 +66,7 @@ namespace dg::Actions {
  * - DataBox:
  *   - `Filters::Tags::SpectralFilter<Dim, TagList>`
  *   - `Tags::StepNumberWithinSlab`
+ *   - `Tags::TimeStepId`
  *   - `Tags::Next<Tags::TimeStepId>`
  *   - `domain::Tags::Mesh<Dim>`
  *   - `domain::Tags::InverseJacobian<Dim, Frame::Grid, Frame::Inertial>`
@@ -105,12 +109,18 @@ struct SpectralFilter {
       return {Parallel::AlgorithmExecution::Continue, std::nullopt};
     }
 
+    const auto& next_time_step_id =
+        db::get<::Tags::Next<::Tags::TimeStepId>>(box);
+    if (SelfStart::step_unused(db::get<::Tags::TimeStepId>(box),
+                               next_time_step_id)) {
+      return {Parallel::AlgorithmExecution::Continue, std::nullopt};
+    }
+
     const auto step_number =
         static_cast<size_t>(db::get<::Tags::StepNumberWithinSlab>(box));
     // AdvanceTime has not run yet. A next ID with substep zero means the
     // updated solution is at the start of the next full step.
-    const bool step_complete =
-        db::get<::Tags::Next<::Tags::TimeStepId>>(box).substep() == 0;
+    const bool step_complete = next_time_step_id.substep() == 0;
     if (not(filter.apply_volume_filter_on_substep() or
             (step_complete and
              filter.apply_volume_filter_on_this_step(step_number)))) {
