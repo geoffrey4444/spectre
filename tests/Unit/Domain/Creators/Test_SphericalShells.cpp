@@ -812,6 +812,9 @@ void test_shape_distortion() {
 void test_angular_resolutions() {
   using domain::creators::SphericalShells;
   const std::vector<double> partitions{2., 3.};
+  CHECK_THROWS_WITH(
+      (SphericalShells{0., 4., 0, 5, std::vector<size_t>{5, 6, 6}, partitions}),
+      Catch::Matchers::ContainsSubstring("filled sphere must be even"));
   const std::vector<domain::CoordinateMaps::Distribution> distributions{
       domain::CoordinateMaps::Distribution::Linear};
   for (const double inner_radius : {0., 1.}) {

@@ -18,6 +18,10 @@ class TestSphericalShells(unittest.TestCase):
         self.assertIsInstance(spherical_shells, DomainCreator3D)
         self.assertEqual(spherical_shells.create_domain().dim, 3)
 
+    def test_per_shell_angular_resolution(self):
+        shells = SphericalShells(1.0, 3.0, 0, 4, [8, 6], [2.0])
+        self.assertEqual(shells.initial_extents(), [[4, 9, 17], [4, 7, 13]])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

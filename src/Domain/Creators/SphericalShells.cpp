@@ -33,6 +33,7 @@
 #include "Domain/Structure/Direction.hpp"
 #include "Domain/Structure/DirectionMap.hpp"
 #include "Domain/Structure/Topology.hpp"
+#include "NumericalAlgorithms/Spectral/Limits.hpp"
 #include "Options/Context.hpp"
 #include "Options/ParseError.hpp"
 
@@ -105,6 +106,12 @@ SphericalShells::SphericalShells(
     PARSE_ERROR(context, "Invalid InitialSphericalHarmonicL: " << error.what());
   }
   for (size_t block = 0; block < num_blocks_; ++block) {
+    if (initial_spherical_harmonic_l_[block] >
+        Spectral::limits::max_spherical_harmonic_mode) {
+      PARSE_ERROR(context, "InitialSphericalHarmonicL exceeds the maximum of "
+                               << Spectral::limits::max_spherical_harmonic_mode
+                               << " in block " << block << ".");
+    }
     if (initial_spherical_harmonic_l_[block] < 2) {
       PARSE_ERROR(context,
                   "InitialSphericalHarmonicL must be at least 2 in every "
@@ -115,6 +122,11 @@ SphericalShells::SphericalShells(
   }
   excise_center_ = inner_radius_ != 0.0;
   if (not excise_center_) {
+    if (initial_spherical_harmonic_l_.front() % 2 != 0) {
+      PARSE_ERROR(context,
+                  "InitialSphericalHarmonicL for the filled sphere must be "
+                  "even for the ZernikeB3 basis.");
+    }
     block_names_.emplace_back("FilledSphere");
     block_groups_["FilledSphere"].insert("FilledSphere");
   }
@@ -308,9 +320,8 @@ std::vector<std::array<size_t, 3>> SphericalShells::initial_extents() const {
         {initial_number_of_radial_grid_points_, l_max + 1, 2 * l_max + 1});
   }
   if (not excise_center_) {
-    // setting B3's number of r points based on minimizing the spectral space
-    // restriction inequality: l_max < 2 * n_r - 1
-    extents[0][0] = (initial_spherical_harmonic_l_.front() + 3) / 2;
+    // ZernikeB3 requires n_theta = 2 * n_r - 1.
+    extents[0][0] = initial_spherical_harmonic_l_.front() / 2 + 1;
   }
   return extents;
 }

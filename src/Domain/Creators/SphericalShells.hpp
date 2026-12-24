@@ -143,8 +143,8 @@ class SphericalShells : public DomainCreator<3> {
         "Initial spherical harmonic resolution specified as the highest "
         "spherical harmonic represented on the grid. Specify one value for "
         "all blocks, or a list from the innermost to outermost block, "
-        "including "
-        "the filled sphere when present. Each value must be at least 2."};
+        "including the filled sphere when present. Each value must be at "
+        "least 2. A filled sphere requires an even value."};
   };
 
   /*!
