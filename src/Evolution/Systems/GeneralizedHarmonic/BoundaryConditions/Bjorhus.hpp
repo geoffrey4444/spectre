@@ -183,6 +183,7 @@ class ConstraintPreservingBjorhus final : public BoundaryCondition<Dim> {
       std::optional<std::unique_ptr<::MathFunction<1, Frame::Inertial>>>
           incoming_wave_profile = std::nullopt);
 
+  /// Inject a rotating quadrupole in 3D with ConstraintPreservingPhysical.
   ConstraintPreservingBjorhus(detail::ConstraintPreservingBjorhusType type,
                               RotatingQuadrupole rotating_quadrupole,
                               const Options::Context& context = {});

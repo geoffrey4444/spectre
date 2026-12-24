@@ -97,6 +97,8 @@ class RotatingQuadrupole {
   /// Return the dimensionless envelope, between zero and one.
   double envelope(double time) const;
   /// Return the unprojected Cartesian spacetime curvature tensor.
+  /// During injection the elapsed time and carrier phase must be
+  /// representable as finite doubles.
   tnsr::aa<double, 3, Frame::Inertial> operator()(double time) const;
   // NOLINTNEXTLINE(google-runtime-references)
   void pup(PUP::er& p);
