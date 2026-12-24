@@ -78,15 +78,6 @@ double control_error_delta_r(const double horizon_00,
                              const double dt_horizon_00, const double lambda_00,
                              const double dt_lambda_00,
                              const double grid_frame_excision_sphere_radius);
-
-/// Experimental position-based horizon smoothing adaptation. A finite-
-/// difference velocity discrepancy can grow as the measurement interval
-/// shrinks even when the underlying position noise remains bounded. Use only
-/// the position discrepancy to adapt the smoothing time; the averaged horizon
-/// velocity remains in the physical Size control error.
-void update_horizon_smoothing_timescale(
-    gsl::not_null<TimescaleTuner<true>*> tuner, double averaged_coefficient,
-    double raw_coefficient);
 }  // namespace size
 
 namespace ControlErrors {
@@ -526,10 +517,14 @@ struct Size : tt::ConformsTo<protocols::ControlError> {
       const double time_diff = time - averaged_time;
       horizon_00 += time_diff * dt_horizon_00;
 
-      size::update_horizon_smoothing_timescale(
-          make_not_null(&smoother_tuner_),
-          averaged_horizon_coef_at_average_time.value()[0][0],
-          apparent_horizon.coefficients()[0]);
+      // A velocity obtained by finite differencing can amplify bounded
+      // position noise as the measurement interval shrinks. Tune smoothing
+      // from the position discrepancy alone. The averaged velocity still
+      // enters the control error below.
+      smoother_tuner_.update_timescale(std::array{
+          DataVector{averaged_horizon_coef_at_average_time.value()[0][0] -
+                     apparent_horizon.coefficients()[0]},
+          DataVector{0.0}});
     }
 
     // This is needed because the horizon_00 (and dt) are spherepack coefs, not

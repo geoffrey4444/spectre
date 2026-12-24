@@ -4,7 +4,6 @@
 #include "Framework/TestingFramework.hpp"
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
@@ -122,33 +121,6 @@ void test_size_error_copy() {
   CHECK(original == copy_constructed);
   CHECK(original == copy_assigned);
   CHECK(original == serialize_and_deserialize(original));
-}
-
-void test_smoothing_with_bounded_position_noise() {
-  auto tuner = TimescaleTuner<true>{
-      std::vector<double>{2.0}, 20.0, 1.e-4, 2.5e-4, 1.01, 1.e-3, 0.9};
-  auto derivative_feedback = tuner;
-  constexpr double noise = 1.e-6;
-  // Alternating bounded position noise has a three-point finite-difference
-  // derivative of +/-4*noise/dt. Compare decreasing measurement intervals
-  // without changing that position noise or the underlying constant horizon.
-  for (size_t step = 0; step < 64; ++step) {
-    const double dt = std::ldexp(1.e-4, -static_cast<int>(step / 8));
-    const double signed_noise = step % 2 == 0 ? noise : -noise;
-    const double previous_timescale = tuner.current_timescale()[0];
-    control_system::size::update_horizon_smoothing_timescale(
-        make_not_null(&tuner), 1.0, 1.0 + signed_noise);
-    CHECK(tuner.current_timescale()[0] >= previous_timescale);
-    derivative_feedback.update_timescale(std::array{
-        DataVector{-signed_noise}, DataVector{-4.0 * signed_noise / dt}});
-  }
-  CHECK(derivative_feedback.current_timescale()[0] < 0.02);
-  // A position discrepancy above tolerance still shortens smoothing so it
-  // can follow real horizon motion rather than retaining excessive lag.
-  const double before_lag = tuner.current_timescale()[0];
-  control_system::size::update_horizon_smoothing_timescale(
-      make_not_null(&tuner), 1.0, 1.003);
-  CHECK(tuner.current_timescale()[0] < before_lag);
 }
 
 void test_size_error_horizon_higher_res_than_excision() {
@@ -494,26 +466,26 @@ void test_size_error_one_step(
     // in the following test of the Taylor series used in computing size error
     if constexpr (std::is_same_v<FinalState,
                                  control_system::size::States::DeltaR>) {
-      // This instance holds its smoothing timescale fixed at 0.2, so
-      // its private averager can be reproduced independently below.
+      // Exercise the actual smoothing tuner with a noisy derivative, and
+      // independently reproduce its expected effect on the control error.
       auto smoothing_error_class =
           size_error{4,
                      0.25,
                      TimescaleTuner<true>{std::vector<double>{0.2}, 20.0,
-                                          1.0e-4, 2.5e-4, 1.0, 1.0e-3, 1.0},
+                                          1.0e-4, 2.5e-4, 1.25, 1.0e-3, 0.8},
                      std::make_unique<control_system::size::States::Initial>(),
                      std::nullopt,
                      std::nullopt};
-      const auto smoother_timescale = DataVector{1, 0.2};
       auto mirror_horizon_averager = Averager<2>{0.25, true};
 
       // A quadratic horizon has the nonzero second derivative needed to
       // test the Taylor series expansion of the horizon coefs used when
       // computing size error. Three samples build enough history. The fourth
       // sample produces the nonzero time offset needed to test the
-      // extrapolation.
+      // extrapolation. Two more samples reveal the effect of changes in
+      // the smoothing timescale on the weights used at the next update.
       constexpr double horizon_acceleration = 0.2;
-      constexpr size_t number_of_measurements = 4;
+      constexpr size_t number_of_measurements = 6;
       for (size_t step = 0; step < number_of_measurements; ++step) {
         const double time_offset = 0.1 * static_cast<double>(step);
         const double current_time = time + time_offset;
@@ -526,11 +498,15 @@ void test_size_error_one_step(
         const auto current_time_deriv_horizon =
             ylm::Strahlkorper<Frame::Distorted>{
                 l_max,
-                distorted_horizon_velocity + horizon_acceleration * time_offset,
+                distorted_horizon_velocity +
+                    horizon_acceleration * time_offset +
+                    (step == 2 ? 0.1 : 0.0),
                 center};
 
-        // Pass the analytic horizon and its time derivative to the
-        // production measurement tuple.
+        // On sample three the averaged position equals the measured one.
+        // Even with a noisy measured velocity, the timescale must grow
+        // from 0.2 to 0.25. The position lag on sample four then exceeds
+        // the decrease threshold, returning the timescale to 0.2.
         auto& horizon_measurements =
             tuples::get<HorizonQuantities>(measurements);
         tuples::get<ylm::Tags::Strahlkorper<Frame::Distorted>>(
@@ -542,14 +518,14 @@ void test_size_error_one_step(
         // paths use the raw horizon coefficients at the measurement time.
         mirror_horizon_averager.update(
             current_time, DataVector{current_horizon.coefficients()[0]},
-            smoother_timescale);
+            DataVector{1, step == 3 ? 0.25 : 0.2});
         const double smoothed_control_error = smoothing_error_class(
             tuner, cache, current_time, "Size"s, measurements)[0];
 
         // The first three measurements only build the history needed by the
         // averagers. Check the result once the fourth measurement produces a
         // retarded effective time.
-        if (step + 1 < number_of_measurements) {
+        if (step < 3) {
           continue;
         }
 
@@ -628,7 +604,6 @@ SPECTRE_TEST_CASE("Unit.ControlSystem.SizeError", "[Domain][Unit]") {
   control_system::size::register_derived_with_charm();
   test_control_error_delta_r();
   test_size_error_copy();
-  test_smoothing_with_bounded_position_noise();
   test_size_error_horizon_higher_res_than_excision();
   // Should go to DeltaR state with error of zero, since ComovingMinCharSpeed
   // will be positive.
