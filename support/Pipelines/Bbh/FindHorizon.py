@@ -113,6 +113,7 @@ def find_horizon(
       initial_guess: Initial guess for the horizon. Specify a
         'spectre.Strahlkorper.Strahlkorper[Frame.Inertial]'.
       fast_flow: Optional. FastFlow object that controls the horizon finder.
+        A supplied solver is reset before each find.
         If not specified, a FastFlow object with default parameters is used.
       output_surfaces_file: Optional. H5 output file where the horizon Ylm
         coefficients will be written. Can be a new or existing file. Requires
@@ -169,6 +170,8 @@ def find_horizon(
             divergence_iter=5,
             max_its=300,
         )
+    else:
+        fast_flow.reset_for_next_find()
     strahlkorper = initial_guess
     while True:
         l_mesh = fast_flow.current_l_mesh(strahlkorper)

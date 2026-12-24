@@ -32,72 +32,104 @@
 #include "Utilities/ConstantExpressions.hpp"
 #include "Utilities/GetOutput.hpp"
 #include "Utilities/Gsl.hpp"
+#include "Utilities/Serialization/Serialize.hpp"
 #include "Utilities/TMPL.hpp"
 
 namespace {
+
+FastFlow::Status iterate_once(
+    const gsl::not_null<ylm::Strahlkorper<Frame::Inertial>*> strahlkorper,
+    const gsl::not_null<FastFlow*> flow,
+    const gr::Solutions::KerrSchild& solution,
+    const bool perturb_curvature = false) {
+  const auto l_mesh = flow->current_l_mesh(*strahlkorper);
+  const auto prolonged_strahlkorper =
+      ylm::Strahlkorper<Frame::Inertial>(l_mesh, l_mesh, *strahlkorper);
+
+  const auto box = db::create<
+      db::AddSimpleTags<ylm::Tags::items_tags<Frame::Inertial>>,
+      db::AddComputeTags<ylm::Tags::compute_items_tags<Frame::Inertial>>>(
+      prolonged_strahlkorper);
+
+  const double t = 0.0;
+  const auto& cart_coords =
+      db::get<ylm::Tags::CartesianCoords<Frame::Inertial>>(box);
+  const auto vars = solution.variables(
+      cart_coords, t, gr::Solutions::KerrSchild::tags<DataVector>{});
+
+  const auto& spatial_metric =
+      get<gr::Tags::SpatialMetric<DataVector, 3>>(vars);
+  const auto& deriv_spatial_metric =
+      get<gr::Solutions::KerrSchild::DerivSpatialMetric<DataVector>>(vars);
+  const auto inverse_spatial_metric =
+      determinant_and_inverse(spatial_metric).second;
+
+  auto extrinsic_curvature = gr::extrinsic_curvature(
+      get<gr::Tags::Lapse<DataVector>>(vars),
+      get<gr::Tags::Shift<DataVector, 3>>(vars),
+      get<gr::Solutions::KerrSchild::DerivShift<DataVector>>(vars),
+      spatial_metric,
+      get<Tags::dt<gr::Tags::SpatialMetric<DataVector, 3>>>(vars),
+      deriv_spatial_metric);
+  const auto christoffel = raise_or_lower_first_index(
+      gr::christoffel_first_kind(deriv_spatial_metric), inverse_spatial_metric);
+  if (perturb_curvature) {
+    get<0, 0>(extrinsic_curvature) += 100.;
+  }
+  const auto status_and_info = flow->iterate_horizon_finder(
+      strahlkorper, inverse_spatial_metric, extrinsic_curvature, christoffel);
+  return status_and_info.first;
+}
 
 FastFlow::Status do_iteration(
     const gsl::not_null<ylm::Strahlkorper<Frame::Inertial>*> strahlkorper,
     const gsl::not_null<FastFlow*> flow,
     const gr::Solutions::KerrSchild& solution) {
   FastFlow::Status status = FastFlow::Status::SuccessfulIteration;
-
-  bool checked_rejection = false;
   while (status == FastFlow::Status::SuccessfulIteration) {
-    const auto l_mesh = flow->current_l_mesh(*strahlkorper);
-    const auto prolonged_strahlkorper =
-        ylm::Strahlkorper<Frame::Inertial>(l_mesh, l_mesh, *strahlkorper);
-
-    const auto box = db::create<
-        db::AddSimpleTags<ylm::Tags::items_tags<Frame::Inertial>>,
-        db::AddComputeTags<ylm::Tags::compute_items_tags<Frame::Inertial>>>(
-        prolonged_strahlkorper);
-
-    const double t = 0.0;
-    const auto& cart_coords =
-        db::get<ylm::Tags::CartesianCoords<Frame::Inertial>>(box);
-    const auto vars = solution.variables(
-        cart_coords, t, gr::Solutions::KerrSchild::tags<DataVector>{});
-
-    const auto& spatial_metric =
-        get<gr::Tags::SpatialMetric<DataVector, 3>>(vars);
-    const auto& deriv_spatial_metric =
-        get<gr::Solutions::KerrSchild::DerivSpatialMetric<DataVector>>(vars);
-    const auto inverse_spatial_metric =
-        determinant_and_inverse(spatial_metric).second;
-
-    const auto extrinsic_curvature = gr::extrinsic_curvature(
-        get<gr::Tags::Lapse<DataVector>>(vars),
-        get<gr::Tags::Shift<DataVector, 3>>(vars),
-        get<gr::Solutions::KerrSchild::DerivShift<DataVector>>(vars),
-        spatial_metric,
-        get<Tags::dt<gr::Tags::SpatialMetric<DataVector, 3>>>(vars),
-        deriv_spatial_metric);
-    const auto christoffel = raise_or_lower_first_index(
-        gr::christoffel_first_kind(deriv_spatial_metric),
-        inverse_spatial_metric);
-    if (not checked_rejection and flow->anderson_fallback() != nullptr) {
-      // Migration preserves the ordinary fallback. Force a large residual on
-      // the candidate and check it recovers the exact ordinary surface.
-      auto trial_flow = serialize_and_deserialize(*flow);
-      CHECK(trial_flow == *flow);
-      const DataVector fallback = *flow->anderson_fallback();
-      auto trial_surface = *strahlkorper;
-      auto perturbed_curvature = extrinsic_curvature;
-      perturbed_curvature.get(0, 0) += 100.;
-      const auto result = trial_flow.iterate_horizon_finder(
-          make_not_null(&trial_surface), inverse_spatial_metric,
-          perturbed_curvature, christoffel);
-      CHECK(result.first == FastFlow::Status::SuccessfulIteration);
-      CHECK(trial_flow.anderson_fallback() == nullptr);
-      CHECK(trial_surface.coefficients() == fallback);
-      checked_rejection = true;
-    }
-    const auto status_and_info = flow->iterate_horizon_finder<Frame::Inertial>(
-        strahlkorper, inverse_spatial_metric, extrinsic_curvature, christoffel);
-    status = status_and_info.first;
+    status = iterate_once(strahlkorper, flow, solution);
   }
   return status;
+}
+
+void test_anderson_history() {
+  const gr::Solutions::KerrSchild solution(1.0, {{0., 0., 0.}}, {{0., 0., 0.}});
+  ylm::Strahlkorper<Frame::Inertial> surface(5, 5, 3.0, {{0, 0, 0}});
+  FastFlow flow(FastFlow::FlowType::FastAnderson, 1.0, 0.5, 1.e-12, 1.e-10, 1.2,
+                5, 100);
+  REQUIRE(iterate_once(&surface, &flow, solution) ==
+          FastFlow::Status::SuccessfulIteration);
+  CHECK(flow.anderson_fallback() == nullptr);
+  REQUIRE(iterate_once(&surface, &flow, solution) ==
+          FastFlow::Status::SuccessfulIteration);
+  REQUIRE(flow.anderson_fallback() != nullptr);
+
+  // A large residual after migration must restore the ordinary candidate.
+  auto migrated = serialize_and_deserialize(flow);
+  CHECK(migrated == flow);
+  auto trial = surface;
+  REQUIRE(iterate_once(&trial, &migrated, solution, true) ==
+          FastFlow::Status::SuccessfulIteration);
+  CHECK(migrated.anderson_fallback() == nullptr);
+  CHECK(trial.coefficients() == *flow.anderson_fallback());
+
+  // Changing resolution must discard both the updates used in the fit
+  // and the pending fallback, even if the new residual is large.
+  for (const bool perturb_curvature : {false, true}) {
+    CAPTURE(perturb_curvature);
+    ylm::Strahlkorper<Frame::Inertial> finer(7, 7, surface);
+    auto reference_surface = finer;
+    auto reference = flow;
+    reference.clear_anderson_history();
+    auto continued = flow;
+    REQUIRE(iterate_once(&reference_surface, &reference, solution,
+                         perturb_curvature) ==
+            FastFlow::Status::SuccessfulIteration);
+    REQUIRE(iterate_once(&finer, &continued, solution, perturb_curvature) ==
+            FastFlow::Status::SuccessfulIteration);
+    CHECK(finer.coefficients() == reference_surface.coefficients());
+    CHECK(continued == reference);
+  }
 }
 
 void test_construct_from_options_fast() {
@@ -319,6 +351,7 @@ SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.CurvatureKerr",
 
 SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.FastFlowMisc",
                   "[Utilities][Unit]") {
+  test_anderson_history();
   test_negative_radius_error();
   test_too_many_iterations_error();
   test_construct_from_options_fast();

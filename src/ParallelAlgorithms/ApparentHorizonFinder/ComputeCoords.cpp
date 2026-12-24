@@ -253,10 +253,12 @@ bool set_current_iteration_coords(
 
     if (current_iteration->compute_coords_retries <=
         max_compute_coords_retries) {
-      if (current_iteration->compute_coords_retries == 1 and
-          fast_flow.anderson_fallback() != nullptr) {
-        current_iteration->strahlkorper.coefficients() =
-            *fast_flow.anderson_fallback();
+      if (const auto* fallback = fast_flow.anderson_fallback();
+          current_iteration->compute_coords_retries == 1 and
+          fallback != nullptr and
+          fallback->size() ==
+              current_iteration->strahlkorper.coefficients().size()) {
+        current_iteration->strahlkorper.coefficients() = *fallback;
       } else if (current_iteration->compute_coords_retries == 1 and
                  fast_flow.uses_anderson() and
                  fast_flow.current_iteration() == 0 and

@@ -134,6 +134,27 @@ void test_compute_points() {
     CHECK(current_iteration.compute_coords_retries == 3);
   }
 
+  // Linear extrapolation predicts radius 0.5, inside excision. Anderson
+  // retries the most recent valid surface at the requested resolution.
+  {
+    const FastFlow anderson{
+        FastFlow::FlowType::FastAnderson, 1.0, 0.5, 1.e-12, 1.e-2, 1.2, 5, 100};
+    const std::deque<ah::Storage::PreviousSurface<Fr>> shrinking_surfaces{
+        {{.id = 3.0, .previous = {2.0}},
+         ylm::Strahlkorper<Fr>{l_max, 1.2, std::array{0.0, 0.0, 0.0}},
+         {}},
+        {{.id = 2.0, .previous = {1.0}},
+         ylm::Strahlkorper<Fr>{l_max, 1.9, std::array{0.0, 0.0, 0.0}},
+         {}}};
+    REQUIRE(set_current_iteration_coords(
+        make_not_null(&current_iteration), make_not_null(&block_order), time,
+        anderson, initial_guess, previous_iteration_surface, shrinking_surfaces,
+        max_compute_coords_retries, domain, functions_of_time, l_max + 1));
+    CHECK(current_iteration.compute_coords_retries == 1);
+    CHECK(current_iteration.strahlkorper.l_max() == l_max + 1);
+    CHECK(current_iteration.strahlkorper.average_radius() == approx(1.2));
+  }
+
   // Force linear extrapolation of previous surfaces that will succeed
   {
     current_iteration.block_coord_holders.reset();

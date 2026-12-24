@@ -13,6 +13,7 @@
 #include <pup_stl.h>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "DataStructures/DataBox/DataBox.hpp"
 #include "DataStructures/DataVector.hpp"
@@ -27,6 +28,7 @@
 #include "PointwiseFunctions/GeneralRelativity/Surfaces/GradUnitNormalOneForm.hpp"
 #include "PointwiseFunctions/GeneralRelativity/Surfaces/InverseSurfaceMetric.hpp"
 #include "PointwiseFunctions/GeneralRelativity/Surfaces/UnitNormalOneForm.hpp"
+#include "Utilities/Algorithm.hpp"
 #include "Utilities/ConstantExpressions.hpp"
 #include "Utilities/EqualWithinRoundoff.hpp"
 #include "Utilities/ErrorHandling/Error.hpp"
@@ -87,6 +89,7 @@ DataVector fast_flow_weight(
 
   return 2.0 * get(one_form_magnitude) * square(radius) / denominator;
 }
+
 // Anderson (type II) minimizes the last ordinary flow update in the
 // sphere's physical L2 norm. Each history entry holds G(x) and G(x)-x,
 // respectively in spectral and physical representations. Solving the
@@ -112,11 +115,12 @@ std::optional<DataVector> accelerate(
     }
   }
   const auto finite = [](const double x) { return std::isfinite(x); };
-  if (not std::all_of(matrix.begin(), matrix.end(), finite) or
-      not std::all_of(right_hand_side.begin(), right_hand_side.end(), finite)) {
+  if (not alg::all_of(matrix, finite) or
+      not alg::all_of(right_hand_side, finite)) {
     return std::nullopt;
   }
-  std::vector<double> coeffs(depth), covariance(depth * depth);
+  std::vector<double> coeffs(depth);
+  std::vector<double> covariance(depth * depth);
   auto x = gsl_matrix_view_array(matrix.data(), n, depth);
   auto b = gsl_vector_view_array(right_hand_side.data(), n);
   auto c = gsl_vector_view_array(coeffs.data(), depth);
@@ -136,9 +140,7 @@ std::optional<DataVector> accelerate(
   for (size_t j = 0; j < depth; ++j) {
     trial -= coeffs[j] * (history[j + 1].first - history[j].first);
   }
-  if (not std::all_of(trial.begin(), trial.end(), [](const double value) {
-        return std::isfinite(value);
-      })) {
+  if (not alg::all_of(trial, finite)) {
     return std::nullopt;
   }
   return trial;
@@ -154,6 +156,15 @@ FastFlow::iterate_horizon_finder(
     const tnsr::Ijj<DataVector, 3, Frame>& christoffel_2nd_kind) {
   const size_t l_surface = current_strahlkorper->l_max();
   const size_t l_mesh = current_l_mesh(*current_strahlkorper);
+  const auto& spherepack = current_strahlkorper->ylm_spherepack();
+
+  // The ordinary fallback and the physical updates are both tied to the
+  // previous resolution. Discard them before testing a pending trial.
+  if (not anderson_history_.empty() and
+      (anderson_history_.back().first.size() != spherepack.spectral_size() or
+       anderson_history_.back().second.size() != spherepack.physical_size())) {
+    clear_anderson_history();
+  }
 
   // Evaluate the Strahlkorper on a higher resolution mesh
   const ylm::Strahlkorper<Frame> strahlkorper(l_mesh, l_mesh,
@@ -337,7 +348,6 @@ FastFlow::iterate_horizon_finder(
                     residual_on_surface[cit()];
   }
   if (uses_anderson()) {
-    const auto& spherepack = current_strahlkorper->ylm_spherepack();
     anderson_history_.emplace_back(
         coefs,
         spherepack.spec_to_phys(coefs - current_strahlkorper->coefficients()));
@@ -353,9 +363,9 @@ FastFlow::iterate_horizon_finder(
       const auto& finer = strahlkorper.ylm_spherepack();
       const auto trial_radius =
           finer.spec_to_phys(spherepack.prolong_or_restrict(*trial, finer));
-      if (std::all_of(
-              trial_radius.begin(), trial_radius.end(),
-              [](const double r) { return r > 0. and std::isfinite(r); })) {
+      if (alg::all_of(trial_radius, [](const double r) {
+            return r > 0. and std::isfinite(r);
+          })) {
         coefs = std::move(*trial);
         accelerated_trial_ = true;
         anderson_base_residual_ = residual_ylm_norm;

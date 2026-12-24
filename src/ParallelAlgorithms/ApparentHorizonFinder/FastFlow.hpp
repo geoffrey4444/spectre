@@ -37,6 +37,8 @@ class Strahlkorper;
 //  The method is iterative.
 class FastFlow {
  public:
+  // PUP stores sizeof(FlowType) bytes. Preserve the width in old checkpoints.
+  // NOLINTNEXTLINE(performance-enum-size)
   enum class FlowType { Jacobi, Curvature, Fast, FastAnderson };
 
   // Error conditions are negative, successes are nonnegative
@@ -165,6 +167,7 @@ class FastFlow {
   /// modified and `current_iteration()` is incremented.  Otherwise, we
   /// end with success or failure, and neither `current_strahlkorper`
   /// nor `current_iteration()` is changed.
+  /// Changing the surface resolution discards the Anderson history.
   template <typename Frame>
   std::pair<Status, IterInfo> iterate_horizon_finder(
       gsl::not_null<ylm::Strahlkorper<Frame>*> current_strahlkorper,
@@ -185,6 +188,7 @@ class FastFlow {
     return accelerated_trial_ ? &anderson_history_.back().first : nullptr;
   }
 
+  /// Whether the selected flow uses Anderson acceleration.
   bool uses_anderson() const { return flow_ == FlowType::FastAnderson; }
 
   /// Forget the multisecant history after a rejected or shortened trial.
