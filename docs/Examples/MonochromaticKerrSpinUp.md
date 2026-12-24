@@ -102,9 +102,9 @@ This window differs from the narrower test-body "overspin" window. Assuming
 \f$\Delta J=2\Delta M/\omega\f$ throughout absorption and ignoring the
 changing absorption probability gives
 
-\f$
+\f[
  J(M)=\chi_0M_0^2+\frac{2}{\omega}(M-M_0).
-\f$
+\f]
 
 The line tangent to \f$J=M^2\f$ has
 \f$M_0\omega=1/(1+\sqrt{1-\chi_0})\f$. For \f$\chi_0=0.99\f$, this is
@@ -139,13 +139,13 @@ does not itself enforce zero strain or strain rate. For the oscillatory
 plateau contribution, integrating the quadrupole angular pattern gives the
 leading far-zone, time-averaged incident luminosity
 
-\f$
+\f[
  \left\langle\dot E_{\mathrm{in}}\right\rangle
    \simeq\frac{R^2 A^2}{40\omega^2},\qquad
  \left\langle\dot J_{z,\mathrm{in}}\right\rangle
    \simeq\frac{2}{\omega}
      \left\langle\dot E_{\mathrm{in}}\right\rangle.
-\f$
+\f]
 
 For \f$R=200M_0\f$, \f$A=2.6\times10^{-4}/M_0^2\f$, and
 \f$M_0\omega=0.90909\f$, the incident power is about
@@ -196,11 +196,11 @@ superextremality. The horizon observations compute
 \f$M_C^2=M_{\mathrm{irr}}^2+J^2/(4M_{\mathrm{irr}}^2)\f$ from the same
 approximate-Killing-vector spin magnitude \f$J\f$. Consequently,
 
-\f$
+\f[
  \zeta=\frac{J}{2M_{\mathrm{irr}}^2}=\frac{8\pi J}{A_H},\qquad
  \chi_{\mathrm{reported}}=\frac{J}{M_C^2}
    =\frac{2\zeta}{1+\zeta^2}\leq1.
-\f$
+\f]
 
 The last bound is an algebraic property of the diagnostic, even if
 \f$\zeta>1\f$; the map gives the same reported spin for \f$\zeta\f$ and
