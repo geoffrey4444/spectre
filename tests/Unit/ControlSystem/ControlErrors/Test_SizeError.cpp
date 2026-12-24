@@ -133,7 +133,7 @@ void test_smoothing_with_bounded_position_noise() {
   // derivative of +/-4*noise/dt. Compare decreasing measurement intervals
   // without changing that position noise or the underlying constant horizon.
   for (size_t step = 0; step < 64; ++step) {
-    const double dt = 1.e-4 / std::pow(2.0, static_cast<double>(step / 8));
+    const double dt = std::ldexp(1.e-4, -static_cast<int>(step / 8));
     const double signed_noise = step % 2 == 0 ? noise : -noise;
     const double previous_timescale = tuner.current_timescale()[0];
     control_system::size::update_horizon_smoothing_timescale(
