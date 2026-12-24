@@ -133,9 +133,9 @@ class SphericalShells : public DomainCreator<3> {
     static constexpr Options::String help = {
         "Initial radial grid points per element. Specify one value for all "
         "shells, or one value per block from innermost to outermost. For a "
-        "filled sphere, a scalar selects the minimum radial resolution "
-        "required by its angular resolution. A list must include the filled "
-        "sphere first, with at least that many points."};
+        "filled sphere with even L, a scalar automatically sets its radial "
+        "extent to L/2 + 1. A list must specify exactly L/2 + 1 points "
+        "for the filled sphere as its first entry."};
   };
 
   /*!

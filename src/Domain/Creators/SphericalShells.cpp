@@ -33,6 +33,7 @@
 #include "Domain/Structure/Direction.hpp"
 #include "Domain/Structure/DirectionMap.hpp"
 #include "Domain/Structure/Topology.hpp"
+#include "NumericalAlgorithms/Spectral/Limits.hpp"
 #include "Options/Context.hpp"
 #include "Options/ParseError.hpp"
 
@@ -108,15 +109,27 @@ SphericalShells::SphericalShells(
   }
   excise_center_ = inner_radius_ != 0.0;
   if (not excise_center_) {
-    // The B3 spectral space requires l_max <= 2 * n_r - 2.
-    const size_t min_points = (initial_spherical_harmonic_l_ + 3) / 2;
+    // ZernikeB3 requires n_theta = 2 * n_r - 1.
+    if (initial_spherical_harmonic_l_ >
+        Spectral::limits::max_spherical_harmonic_mode) {
+      PARSE_ERROR(context, "InitialSphericalHarmonicL exceeds the maximum of "
+                               << Spectral::limits::max_spherical_harmonic_mode
+                               << " for the filled sphere.");
+    }
+    if (initial_spherical_harmonic_l_ % 2 != 0) {
+      PARSE_ERROR(context,
+                  "InitialSphericalHarmonicL for the filled sphere must be "
+                  "even for the ZernikeB3 basis.");
+    }
+    const size_t required_points = initial_spherical_harmonic_l_ / 2 + 1;
     if (std::holds_alternative<size_t>(initial_number_of_radial_grid_points)) {
-      initial_number_of_radial_grid_points_.front() = min_points;
-    } else if (initial_number_of_radial_grid_points_.front() < min_points) {
+      initial_number_of_radial_grid_points_.front() = required_points;
+    } else if (initial_number_of_radial_grid_points_.front() !=
+               required_points) {
       PARSE_ERROR(context,
                   "InitialNumberOfRadialGridPoints for the filled sphere "
-                  "must be at least "
-                      << min_points << " for InitialSphericalHarmonicL="
+                  "must be exactly "
+                      << required_points << " for InitialSphericalHarmonicL="
                       << initial_spherical_harmonic_l_ << ".");
     }
     block_names_.emplace_back("FilledSphere");
@@ -125,7 +138,15 @@ SphericalShells::SphericalShells(
   const size_t num_shells = excise_center_ ? num_blocks_ : num_blocks_ - 1;
   for (size_t shell = 0; shell < num_shells; ++shell) {
     const std::string shell_name = "Shell" + std::to_string(shell);
-    if (initial_number_of_radial_grid_points_[block_names_.size()] == 0) {
+    const size_t points =
+        initial_number_of_radial_grid_points_[block_names_.size()];
+    if (points > Spectral::limits::max_i1_polynomial_mode + 1) {
+      PARSE_ERROR(context, "InitialNumberOfRadialGridPoints for "
+                               << shell_name << " exceeds the maximum of "
+                               << Spectral::limits::max_i1_polynomial_mode + 1
+                               << ".");
+    }
+    if (points == 0) {
       PARSE_ERROR(context, "InitialNumberOfRadialGridPoints for "
                                << shell_name << " must be positive.");
     }

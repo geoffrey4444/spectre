@@ -823,11 +823,13 @@ void test_radial_resolutions() {
     CAPTURE(inner_radius);
     // Plain integer literals also retain the original scalar constructor API.
     const SphericalShells scalar{inner_radius, 4., 0, 5, 6, partitions};
-    const std::vector<size_t> radial_points{9, 5, 5};
+    const std::vector<size_t> radial_points{inner_radius == 0. ? 4_st : 9_st, 7,
+                                            5};
     const SphericalShells varying_radial{inner_radius,  4.,   0,
                                          radial_points, 6_st, partitions};
     auto expected_radial_extents = scalar.initial_extents();
-    expected_radial_extents.front()[0] = 9;
+    expected_radial_extents.front()[0] = radial_points.front();
+    expected_radial_extents[1][0] = 7;
     CHECK(varying_radial.initial_extents() == expected_radial_extents);
     CHECK(varying_radial.create_domain() == scalar.create_domain());
     CHECK(varying_radial.initial_refinement_levels() ==
@@ -846,12 +848,12 @@ void test_radial_resolutions() {
             "Invalid InitialNumberOfRadialGridPoints") and
             Catch::Matchers::ContainsSubstring("3 blocks"));
   }
-  CHECK_THROWS_WITH(
-      (SphericalShells{0., 4., 0, std::vector<size_t>{3, 5, 5}, 6_st,
-                       partitions}),
-      Catch::Matchers::ContainsSubstring(
-          "InitialNumberOfRadialGridPoints for the filled sphere must be at "
-          "least 4"));
+  for (const size_t invalid : {3_st, 9_st}) {
+    CHECK_THROWS_WITH(
+        (SphericalShells{0., 4., 0, std::vector<size_t>{invalid, 5, 5}, 6_st,
+                         partitions}),
+        Catch::Matchers::ContainsSubstring("filled sphere must be exactly 4"));
+  }
   CHECK_THROWS_WITH(
       (SphericalShells{1., 4., 0, std::vector<size_t>{9, 0, 5}, 6_st,
                        partitions}),
