@@ -21,6 +21,7 @@ class not_null;
 /// \endcond
 
 namespace gh::BoundaryConditions {
+class RotatingQuadrupole;
 /// \brief Detailed implementation of Bjorhus-type boundary corrections
 namespace Bjorhus {
 /*!
@@ -138,6 +139,10 @@ void constraint_preserving_corrections_dt_v_zero(
  * assumed to be spherical, \f$\gamma_2\f$ is a GH constraint damping parameter,
  * and \f$\partial_t v^{g}_{ab}\f$ is the characteristic projected time
  * derivative of evolved variables (corresponding to the \f$v^{g}\f$ field).
+ * For an injected wave, replace \f$U^{3-}_{cd}\f$ in the physical
+ * correction below by \f$U^{3-}_{cd}-Q_{cd}\f$ before the transverse
+ * trace-free projection. The boundary options select either the incoming
+ * wave profile or the rotating quadrupole for \f$Q_{cd}\f$.
  * Finally, we constrain physical degrees of freedom using corrections from
  * Eq. (68) of \cite Lindblom2005qh :
  *
@@ -252,7 +257,8 @@ void constraint_preserving_gauge_physical_corrections_dt_v_minus(
     const tnsr::ijaa<DataType, VolumeDim, Frame::Inertial>& d_phi,
     const tnsr::iaa<DataType, VolumeDim, Frame::Inertial>& d_pi,
     const std::array<DataType, 4>& char_speeds,
-    const MathFunction<1, Frame::Inertial>* incoming_wave_profile = nullptr);
+    const MathFunction<1, Frame::Inertial>* incoming_wave_profile = nullptr,
+    const RotatingQuadrupole* rotating_quadrupole = nullptr);
 /// @}
 
 namespace detail {
@@ -317,7 +323,8 @@ void add_physical_terms_to_dt_v_minus(
     const tnsr::iaa<DataType, VolumeDim, Frame::Inertial>& d_pi,
     const std::array<DataType, 4>& char_speeds,
     double time = std::numeric_limits<double>::signaling_NaN(),
-    const MathFunction<1, Frame::Inertial>* incoming_wave_profile = nullptr);
+    const MathFunction<1, Frame::Inertial>* incoming_wave_profile = nullptr,
+    const RotatingQuadrupole* rotating_quadrupole = nullptr);
 }  // namespace detail
 }  // namespace Bjorhus
 }  // namespace gh::BoundaryConditions
