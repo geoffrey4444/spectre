@@ -328,11 +328,12 @@ struct ShapeMapOptions {
         "distortion map."};
   };
 
+  using InitialShape =
+      std::variant<KerrSchildFromBoyerLindquist, KerrSchildFromHorizon,
+                   YlmsFromFile, YlmsFromSpEC>;
+
   struct InitialValues {
-    using type = Options::Auto<
-        std::variant<KerrSchildFromBoyerLindquist, KerrSchildFromHorizon,
-                     YlmsFromFile, YlmsFromSpEC>,
-        Spherical>;
+    using type = Options::Auto<InitialShape, Spherical>;
     static constexpr Options::String help = {
         "Initial Ylm coefficients for the shape map. Specify 'Spherical' for "
         "all coefficients to be initialized to zero."};
@@ -357,28 +358,20 @@ struct ShapeMapOptions {
       common_options>;
   ShapeMapOptions() = default;
   ShapeMapOptions(size_t l_max_in,
-                  std::optional<std::variant<KerrSchildFromBoyerLindquist,
-                                             KerrSchildFromHorizon,
-                                             YlmsFromFile, YlmsFromSpEC>>
-                      initial_values_in,
+                  std::optional<InitialShape> initial_values_in,
                   std::optional<std::array<double, 3>> initial_size_values_in =
                       std::nullopt,
                   double coefficient_truncation_limit_in = 0.0,
                   const Options::Context& context = {});
-  ShapeMapOptions(
-      size_t l_max_in,
-      std::optional<
-          std::variant<KerrSchildFromBoyerLindquist, KerrSchildFromHorizon,
-                       YlmsFromFile, YlmsFromSpEC>>
-          initial_values_in,
-      std::optional<std::array<double, 3>> initial_size_values_in,
-      double coefficient_truncation_limit_in, bool transition_ends_at_cube_in,
-      const Options::Context& context = {});
+  ShapeMapOptions(size_t l_max_in,
+                  std::optional<InitialShape> initial_values_in,
+                  std::optional<std::array<double, 3>> initial_size_values_in,
+                  double coefficient_truncation_limit_in,
+                  bool transition_ends_at_cube_in,
+                  const Options::Context& context = {});
 
   size_t l_max{};
-  std::optional<std::variant<KerrSchildFromBoyerLindquist,
-                             KerrSchildFromHorizon, YlmsFromFile, YlmsFromSpEC>>
-      initial_values;
+  std::optional<InitialShape> initial_values;
   std::optional<std::array<double, 3>> initial_size_values;
   double coefficient_truncation_limit{0.0};
   bool transition_ends_at_cube{false};

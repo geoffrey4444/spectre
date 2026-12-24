@@ -113,11 +113,7 @@ FromVolumeFileShapeSize<Object>::FromVolumeFileShapeSize(
 
 template <bool IncludeTransitionEndsAtCube, domain::ObjectLabel Object>
 ShapeMapOptions<IncludeTransitionEndsAtCube, Object>::ShapeMapOptions(
-    const size_t l_max_in,
-    std::optional<
-        std::variant<KerrSchildFromBoyerLindquist, KerrSchildFromHorizon,
-                     YlmsFromFile, YlmsFromSpEC>>
-        initial_values_in,
+    const size_t l_max_in, std::optional<InitialShape> initial_values_in,
     std::optional<std::array<double, 3>> initial_size_values_in,
     const double coefficient_truncation_limit_in,
     const Options::Context& context)
@@ -127,11 +123,7 @@ ShapeMapOptions<IncludeTransitionEndsAtCube, Object>::ShapeMapOptions(
 
 template <bool IncludeTransitionEndsAtCube, domain::ObjectLabel Object>
 ShapeMapOptions<IncludeTransitionEndsAtCube, Object>::ShapeMapOptions(
-    const size_t l_max_in,
-    std::optional<
-        std::variant<KerrSchildFromBoyerLindquist, KerrSchildFromHorizon,
-                     YlmsFromFile, YlmsFromSpEC>>
-        initial_values_in,
+    const size_t l_max_in, std::optional<InitialShape> initial_values_in,
     std::optional<std::array<double, 3>> initial_size_values_in,
     const double coefficient_truncation_limit_in,
     const bool transition_ends_at_cube_in, const Options::Context& context)
