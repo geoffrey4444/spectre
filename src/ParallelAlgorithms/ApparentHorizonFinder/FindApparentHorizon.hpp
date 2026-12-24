@@ -553,7 +553,7 @@ struct FindApparentHorizon {
         // while loop, going back into the overall while loop for time.
         break;
       }  // while (true) [sufficient resolution]
-    }    // while (true) [time]
+    }  // while (true) [time]
   }
 };
 }  // namespace ah

@@ -17,7 +17,7 @@
 #include "NumericalAlgorithms/Strahlkorper/Strahlkorper.hpp"
 #include "ParallelAlgorithms/ApparentHorizonFinder/Storage.hpp"
 #include "Utilities/ConstantExpressions.hpp"
-#include "Utilities/ErrorHandling/Assert.hpp"
+#include "Utilities/ErrorHandling/Error.hpp"
 #include "Utilities/GenerateInstantiations.hpp"
 #include "Utilities/Gsl.hpp"
 
@@ -47,35 +47,34 @@ DataVector extrapolate_surface_coefficients(
     const double target_time, const size_t number_of_points,
     const std::deque<Storage::PreviousSurface<Fr>>& previous_surfaces,
     const ylm::Spherepack& target_basis) {
-  ASSERT(number_of_points > 0 and
-             number_of_points <= max_number_of_extrapolation_points and
-             number_of_points <= previous_surfaces.size(),
-         "Cannot extrapolate with " << number_of_points << " points from "
-                                    << previous_surfaces.size() << " surfaces");
+  if (number_of_points == 0 or
+      number_of_points > max_number_of_extrapolation_points or
+      number_of_points > previous_surfaces.size()) {
+    ERROR("Cannot extrapolate with " << number_of_points << " points from "
+                                     << previous_surfaces.size()
+                                     << " surfaces");
+  }
   std::array<double, max_number_of_extrapolation_points> time_storage{};
   const auto times = gsl::make_span(time_storage.data(), number_of_points);
   for (size_t i = 0; i < number_of_points; ++i) {
     times[i] = previous_surfaces[i].time.id;
   }
 
-  DataVector result(target_basis.spectral_size(), 0.);
-  // The Lagrange weights sum to one, so infer the last weight as in the
-  // original linear and quadratic predictors.
-  double remaining_weight = 1.;
-  for (size_t i = 0; i < number_of_points; ++i) {
-    const double weight =
-        i + 1 == number_of_points
-            ? remaining_weight
-            : lagrange_polynomial(i, target_time, times.begin(), times.end());
-    remaining_weight -= weight;
-    const auto& surface = previous_surfaces[i].surface;
+  // The weights sum to one. Extrapolate changes from the newest surface
+  // so a long gap after short steps cannot cancel a constant monopole.
+  const auto coefficients = [&target_basis](const auto& surface) -> DataVector {
     const auto& basis = surface.ylm_spherepack();
     if (basis == target_basis) {
-      result += weight * surface.coefficients();
-    } else {
-      result += weight *
-                basis.prolong_or_restrict(surface.coefficients(), target_basis);
+      return surface.coefficients();
     }
+    return basis.prolong_or_restrict(surface.coefficients(), target_basis);
+  };
+  const DataVector reference = coefficients(previous_surfaces.front().surface);
+  DataVector result = reference;
+  for (size_t i = 1; i < number_of_points; ++i) {
+    const double weight =
+        lagrange_polynomial(i, target_time, times.begin(), times.end());
+    result += weight * (coefficients(previous_surfaces[i].surface) - reference);
   }
   return result;
 }

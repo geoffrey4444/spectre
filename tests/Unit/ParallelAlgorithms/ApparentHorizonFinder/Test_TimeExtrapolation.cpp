@@ -127,6 +127,26 @@ SPECTRE_TEST_CASE("Unit.ApparentHorizonFinder.TimeExtrapolation",
   test_cubic_and_startup();
   test_noise();
   test_mixed_resolutions();
+
+  // The extrapolation weights here are of order 1e17. A constant surface
+  // should remain unchanged even when the measurement cadence jumps.
+  History stationary{};
+  const auto sphere = make_surface(2, 0.);
+  for (const double time : {0., 1.e-6, 2.e-6, 3.e-6}) {
+    stationary.emplace_front(
+        LinkedMessageId<double>{.id = time, .previous = std::nullopt}, sphere,
+        std::unordered_set<ElementId<3>>{});
+  }
+  CHECK(extrapolate_surface_coefficients(1., 4, stationary,
+                                         sphere.ylm_spherepack()) ==
+        sphere.coefficients());
+
+  stationary.push_back(stationary.back());
+  for (const size_t invalid : std::array<size_t, 2>{0, 5}) {
+    CHECK_THROWS_WITH(extrapolate_surface_coefficients(1., invalid, stationary,
+                                                       sphere.ylm_spherepack()),
+                      Catch::Matchers::ContainsSubstring("Cannot extrapolate"));
+  }
   const PredictionErrors tied{2., 1., 1.};
   CHECK(number_of_points_for_extrapolation(std::nullopt, 4, tied) == 3);
   CHECK(number_of_points_for_extrapolation(std::nullopt, 2, tied) == 2);

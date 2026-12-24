@@ -158,7 +158,7 @@ void run_test(const std::optional<size_t> number_of_points,
   // and four-point derivatives at the accepted time t = 2.
   std::deque<ah::Storage::PreviousSurface<Fr>> previous_surfaces{};
   for (size_t i = 1; i <= previous_finds; ++i) {
-    const double dt = static_cast<double>(i);
+    const auto dt = static_cast<double>(i);
     previous_surfaces.emplace_back(
         LinkedMessageId<double>{.id = time.id - dt,
                                 .previous = time.id - dt - 1.0},

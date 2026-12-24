@@ -14,6 +14,7 @@
 #include "IO/Logging/Verbosity.hpp"
 #include "Options/Context.hpp"
 #include "Options/ParseError.hpp"
+#include "ParallelAlgorithms/ApparentHorizonFinder/TimeExtrapolation.hpp"
 #include "Utilities/GenerateInstantiations.hpp"
 #include "Utilities/Serialization/PupStlCpp17.hpp"
 
@@ -36,7 +37,8 @@ HorizonOptions<Fr>::HorizonOptions(
           number_of_points_for_time_extrapolation_in) {
   if (number_of_points_for_time_extrapolation.has_value() and
       (*number_of_points_for_time_extrapolation < 2 or
-       *number_of_points_for_time_extrapolation > 4)) {
+       *number_of_points_for_time_extrapolation >
+           max_number_of_extrapolation_points)) {
     PARSE_ERROR(context,
                 "NumberOfPointsForTimeExtrapolation must be 2, 3, 4, or "
                 "Adaptive, but was "
@@ -105,7 +107,7 @@ Options::create_from_yaml<ah::HorizonOptions<Fr>>::with_default_extrapolation(
   if (node.IsMap() and not node[name].IsDefined()) {
     auto with_default = YAML::Clone(node);
     with_default[name] = Extrapolation::default_points;
-    return Options::Option(std::move(with_default), option.context());
+    return Options::Option(with_default, option.context());
   }
   return Options::Option(node, option.context());
 }
