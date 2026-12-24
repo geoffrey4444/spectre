@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <pup.h>
@@ -180,15 +181,15 @@ struct ElementArray {
   using chare_type = ActionTesting::MockArrayChare;
   using array_index = int;
   using const_global_cache_tags = tmpl::list<>;
-  using phase_dependent_action_list =
-      tmpl::list<Parallel::PhaseActions<
-                     Parallel::Phase::Initialization,
-                     tmpl::list<ActionTesting::InitializeDataBox<tmpl::list<
-                         VarsTag, MeshTag, ElementTag, StepTag, FilterTag,
-                         InvJacTag, JacTag, NextTimeStepIdTag>>>>,
-                 Parallel::PhaseActions<Parallel::Phase::Testing,
-                                        tmpl::list<dg::Actions::SpectralFilter<
-                                            1, tmpl::list<ScalarFieldTag>>>>>;
+  using phase_dependent_action_list = tmpl::list<
+      Parallel::PhaseActions<
+          Parallel::Phase::Initialization,
+          tmpl::list<ActionTesting::InitializeDataBox<tmpl::list<
+              VarsTag, MeshTag, ElementTag, StepTag, FilterTag, InvJacTag,
+              JacTag, ::Tags::TimeStepId, NextTimeStepIdTag>>>>,
+      Parallel::PhaseActions<Parallel::Phase::Testing,
+                             tmpl::list<dg::Actions::SpectralFilter<
+                                 1, tmpl::list<ScalarFieldTag>>>>>;
 };
 
 struct Metavariables {
@@ -208,10 +209,11 @@ Jacobian<DataVector, 1, Frame::Grid, Frame::Inertial> make_identity_jac() {
 template <typename Filter, typename Callback>
 void run_action(std::unique_ptr<Filter> filter_ptr, const double initial_value,
                 const uint64_t step_number, Callback&& callback,
-                const bool step_complete = true) {
+                const bool step_complete = true,
+                const int64_t slab_number = 0) {
   using element_array = ElementArray<Metavariables>;
   const Slab slab{0.0, 1.0};
-  const TimeStepId step_start{true, 0, slab.start()};
+  const TimeStepId step_start{true, slab_number, slab.start()};
   // The action runs after UpdateU and before AdvanceTime, so the next ID
   // identifies whether the updated solution completes the step.
   const TimeStepId next_time_step_id =
@@ -225,7 +227,8 @@ void run_action(std::unique_ptr<Filter> filter_ptr, const double initial_value,
                Spectral::Quadrature::GaussLobatto},
        Element<1>{ElementId<1>{0}, {}, domain::topologies::hypercube<1>},
        step_number, std::unique_ptr<FilterBase>(std::move(filter_ptr)),
-       make_identity_inv_jac(), make_identity_jac(), next_time_step_id});
+       make_identity_inv_jac(), make_identity_jac(), step_start,
+       next_time_step_id});
   ActionTesting::set_phase(make_not_null(&runner), Parallel::Phase::Testing);
   ActionTesting::next_action<element_array>(make_not_null(&runner), 0);
   std::forward<Callback>(callback)(runner);
@@ -338,6 +341,25 @@ void test_jacobians_not_passed_when_not_needed() {
              });
 }
 
+void test_self_start() {
+  // A substep in a negative-numbered slab still updates the variables.
+  // Crossing the slab boundary during self-start discards the update.
+  for (const bool step_complete : {false, true}) {
+    CAPTURE(step_complete);
+    run_action(
+        std::make_unique<MockFilter>(true, true, true), 3.0, 0,
+        [should_filter = not step_complete](const auto& runner) {
+          CHECK(get_scalar_field(runner) ==
+                DataVector(5, should_filter ? 6.0 : 3.0));
+          const auto* filter = get_mock_filter(runner);
+          REQUIRE(filter != nullptr);
+          CHECK(filter->saw_jac() == should_filter);
+          CHECK(filter->saw_inv_jac() == should_filter);
+        },
+        step_complete, /*slab_number=*/-1);
+  }
+}
+
 // Test: a filter that does not support the mesh triggers an ERROR naming the
 // filter.
 void test_unsupported_mesh_errors() {
@@ -362,6 +384,7 @@ SPECTRE_TEST_CASE("Unit.ParallelAlgorithms.Actions.SpectralFilter",
   test_substep_flag_applies_filter();
   test_step_flag_applies_filter();
   test_volume_filter_cadence();
+  test_self_start();
   test_jacobians_passed_when_needed();
   test_jacobians_not_passed_when_not_needed();
   test_unsupported_mesh_errors();
