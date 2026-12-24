@@ -313,6 +313,8 @@ void test_suggested_timescale_latches_minimum() {
   REQUIRE(info.suggested_time_scale.has_value());
   CHECK(info.suggested_time_scale.value() ==
         approx(0.99 * test_params.damping_time));
+  info.suggest_timescale(0.005);
+  CHECK(info.suggested_time_scale.value() == approx(0.005));
 }
 
 void test_size_control_update() {
